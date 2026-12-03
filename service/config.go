@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"os"
 	"strconv"
 	"sync"
 	"time"
@@ -85,6 +86,11 @@ func (s *ConfigService) GetConfig(data string) (*[]byte, error) {
 	singboxConfig.Inbounds, err = s.InboundService.GetAllConfig(database.GetDB())
 	if err != nil {
 		return nil, err
+	}
+	if os.Getenv("SUI_FAST_LISECK_KERNEL_ROUTING") == "1" {
+		singboxConfig.Inbounds = append(singboxConfig.Inbounds, json.RawMessage(
+			`{"type":"tproxy","tag":"fast-liseck-kernel-routing","listen":"127.0.0.1","listen_port":19094}`,
+		))
 	}
 	singboxConfig.Outbounds, err = s.OutboundService.GetAllConfig(database.GetDB())
 	if err != nil {

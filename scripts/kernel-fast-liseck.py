@@ -24,6 +24,10 @@ DEVICE = "wg-sui-fl"
 TABLE = "sui_fast_liseck_kernel"
 STATE = Path("/run/sui-fast-liseck-kernel/state")
 PORT = 51824
+POLICY_TABLE = 20994
+POLICY_MARK = "0x46534c"
+POLICY_PRIORITY = 10994
+PANEL_PORT = 19094
 
 
 def command(*args, data=None, check=True):
@@ -33,10 +37,15 @@ def command(*args, data=None, check=True):
 def cleanup():
     if not STATE.exists():
         return
-    prior = STATE.read_text().strip()
+    prior, _, panel = STATE.read_text().strip().partition(" ")
     command("nft", "delete", "table", "inet", TABLE, check=False)
+    if panel == "panel":
+        command("ip", "-4", "rule", "del", "priority", str(POLICY_PRIORITY),
+                "fwmark", POLICY_MARK, "lookup", str(POLICY_TABLE), check=False)
+        command("ip", "-4", "route", "del", "local", "default", "dev", "lo",
+                "table", str(POLICY_TABLE), check=False)
     command("ip", "link", "del", DEVICE, check=False)
-    if prior == "0":
+    if prior == "0" and panel != "panel":
         command("sysctl", "-qw", "net.ipv4.ip_forward=0")
     STATE.unlink(missing_ok=True)
 
@@ -126,14 +135,36 @@ def setup_firewall(args, port, forward):
         direct = f"ip saddr != {args.relay} " + direct
     deny = "{ 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 }"
     guard = "drop" if forward == "0" else ""
+    intercept = ""
+    accept_panel = ""
+    forward_direct = f"""
+        iifname "{DEVICE}" oifname "{args.wan}" ip saddr 10.64.0.0/10 accept
+        iifname "{args.wan}" oifname "{DEVICE}" ct state established,related accept
+    """
+    masquerade = f'iifname "{DEVICE}" oifname "{args.wan}" ip saddr 10.64.0.0/10 masquerade'
+    if args.panel_routing:
+        accept_panel = f'iifname "{DEVICE}" meta mark {POLICY_MARK} accept'
+        forward_direct = masquerade = guard = ""
+        intercept = f"""
+    chain panel_routing {{
+        type filter hook prerouting priority mangle; policy accept;
+        iifname "{DEVICE}" ip daddr {deny} drop
+        iifname "{DEVICE}" ip daddr 168.63.129.16 drop
+        iifname "{DEVICE}" ip saddr 10.64.0.0/10 meta l4proto {{ tcp, udp }} \
+            tproxy ip to 127.0.0.1:{PANEL_PORT} meta mark set {POLICY_MARK} accept
+        iifname "{DEVICE}" drop
+    }}
+"""
     command("nft", "-f", "-", data=f"""
 table inet {TABLE} {{
+    {intercept}
     chain prerouting {{
         type nat hook prerouting priority dstnat; policy accept;
         {direct} redirect to :{args.gateway_port}
     }}
     chain input {{
         type filter hook input priority -5; policy accept;
+        {accept_panel}
         iifname "{DEVICE}" drop
         iifname != "lo" udp dport {PORT} drop
         udp dport {args.gateway_port} ct original proto-dst != {port} drop
@@ -142,15 +173,14 @@ table inet {TABLE} {{
         type filter hook forward priority 0; policy accept;
         iifname "{DEVICE}" ip daddr {deny} drop
         iifname "{DEVICE}" ip daddr 168.63.129.16 drop
-        iifname "{DEVICE}" oifname "{args.wan}" ip saddr 10.64.0.0/10 accept
-        iifname "{args.wan}" oifname "{DEVICE}" ct state established,related accept
+        {forward_direct}
         iifname "{DEVICE}" drop
         oifname "{DEVICE}" drop
         {guard}
     }}
     chain postrouting {{
         type nat hook postrouting priority srcnat; policy accept;
-        iifname "{DEVICE}" oifname "{args.wan}" ip saddr 10.64.0.0/10 masquerade
+        {masquerade}
     }}
 }}
 """)
@@ -229,6 +259,7 @@ def main():
     parser.add_argument("--wan")
     parser.add_argument("--address", type=ipaddress.IPv4Address)
     parser.add_argument("--relay", type=ipaddress.IPv4Address)
+    parser.add_argument("--panel-routing", action="store_true")
     parser.add_argument("--gateway-port", type=int, default=19092)
     parser.add_argument("--cleanup", action="store_true")
     args = parser.parse_args()
@@ -243,6 +274,11 @@ def main():
     if not 1 <= port <= 65535 or not 1 <= args.gateway_port <= 65535 or len({port, PORT, args.gateway_port}) != 3:
         parser.error("The public port, gateway port and WireGuard port must be different and valid")
     forward = command("sysctl", "-n", "net.ipv4.ip_forward").strip()
+    if args.panel_routing:
+        if command("ip", "-4", "rule", "show", "priority", str(POLICY_PRIORITY)).strip():
+            raise RuntimeError("The Fast Liseck policy rule priority is already in use")
+        if command("ip", "-4", "route", "show", "table", str(POLICY_TABLE), check=False).strip():
+            raise RuntimeError("The Fast Liseck policy routing table is already in use")
     state = {"stop": False}
     signal.signal(signal.SIGTERM, lambda *_: state.update(stop=True))
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as front:
@@ -250,13 +286,17 @@ def main():
         front.setblocking(False)
         command("ip", "link", "add", DEVICE, "type", "wireguard")
         try:
-            STATE.write_text(forward)
+            STATE.write_text(forward + (" panel" if args.panel_routing else ""))
             command("ip", "addr", "add", "10.64.0.1/10", "dev", DEVICE)
             command("ip", "link", "set", DEVICE, "mtu", "1280", "up")
             peers = Peers(db, args.inbound)
             redundant = peers.sync(port)
+            if args.panel_routing:
+                command("ip", "-4", "route", "add", "local", "default", "dev", "lo", "table", str(POLICY_TABLE))
+                command("ip", "-4", "rule", "add", "priority", str(POLICY_PRIORITY),
+                        "fwmark", POLICY_MARK, "lookup", str(POLICY_TABLE))
             setup_firewall(args, port, forward)
-            if forward == "0":
+            if forward == "0" and not args.panel_routing:
                 command("sysctl", "-qw", "net.ipv4.ip_forward=1")
             print(f"Fast Liseck inbound {args.inbound} uses kernel WireGuard on UDP {port}", flush=True)
             gateway(front, peers, port, redundant, state)

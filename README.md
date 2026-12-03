@@ -28,7 +28,9 @@ On a systemd server with Linux WireGuard, `wireguard-tools`, `nftables`, and Pyt
 bash scripts/install-kernel-fast-liseck.sh INBOUND_ID PUBLIC_IPV4 WAN_INTERFACE
 ```
 
-Set that inbound’s public host to the server IPv4 and download the profile from **Clients**. The kernel service follows creation, removal, and quota or expiry changes for that single enabled inbound. It updates client traffic totals through the panel database. The fast path uses Linux routing and NAT, so sing-box DNS hijacking, route rules, session views, and traffic history graphs do not apply to those packets. The optional fourth command argument leaves traffic from a trusted relay IPv4 on the regular S-UI listener. The kernel gateway uses UDP ports 19092 and 51824 internally. Stop it with `systemctl stop s-ui-fast-liseck-kernel` to return the public port to regular S-UI routing.
+Set that inbound’s public host to the server IPv4 and download the profile from **Clients**. The kernel service follows creation, removal, and quota or expiry changes for that single enabled inbound and updates client traffic totals in the panel database. By default it uses Linux routing and NAT. Add `--panel-routing` before the inbound ID to send every kernel peer’s TCP and UDP traffic through the panel’s DNS and routes, including its selected WARP outbound. That mode uses an internal listener on 19094. Rules tied to an inbound tag can use the internal tag `fast-liseck-kernel-routing` for traffic from the gateway.
+
+The optional fourth positional argument leaves a relay IPv4 on the regular S-UI listener. The kernel gateway uses UDP ports 19092 and 51824 internally. Stop it with `systemctl stop s-ui-fast-liseck-kernel` to return the public port to regular S-UI routing.
 
 ## Existing S-UI installations
 
