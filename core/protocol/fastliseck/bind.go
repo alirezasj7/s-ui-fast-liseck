@@ -2,6 +2,10 @@ package fastliseck
 
 import (
 	"encoding/binary"
+	"errors"
+	"net"
+	"net/netip"
+	"sync"
 
 	"github.com/sagernet/wireguard-go/conn"
 )
@@ -9,58 +13,116 @@ import (
 const frameSize = 1510
 const headerSize = 6
 
+// framedBind owns the UDP socket so the six-byte outer header is decoded
+// before WireGuard can interpret any part of it as a reserved field.
 type framedBind struct {
-	conn.Bind
+	mu     sync.Mutex
+	socket *net.UDPConn
 }
 
+var _ conn.Bind = (*framedBind)(nil)
+
 func (b *framedBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
-	receivers, actual, err := b.Bind.Open(port)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.socket != nil {
+		return nil, 0, conn.ErrBindAlreadyOpen
+	}
+	socket, err := net.ListenUDP("udp", &net.UDPAddr{Port: int(port)})
 	if err != nil {
-		return nil, actual, err
+		return nil, 0, err
 	}
-	for i, receive := range receivers {
-		receivers[i] = func(packets [][]byte, sizes []int, endpoints []conn.Endpoint) (int, error) {
-			n, err := receive(packets, sizes, endpoints)
-			for i := range n {
-				if sizes[i] != frameSize {
-					sizes[i] = 0
-					continue
-				}
-				frame := packets[i][:sizes[i]]
-				if frame[0] != 0 || frame[1] != 0 || frame[2] != 0 || frame[5] != 0 {
-					sizes[i] = 0
-					continue
-				}
-				size := int(binary.BigEndian.Uint16(frame[3:5]))
-				if size < 4 || size > frameSize-headerSize {
-					sizes[i] = 0
-					continue
-				}
-				copy(frame, frame[headerSize:headerSize+size])
-				sizes[i] = size
-			}
-			return n, err
+	b.socket = socket
+	receive := func(packets [][]byte, sizes []int, endpoints []conn.Endpoint) (int, error) {
+		n, address, err := socket.ReadFromUDPAddrPort(packets[0])
+		if err != nil {
+			return 0, err
 		}
+		sizes[0] = 0
+		if n != frameSize {
+			return 1, nil
+		}
+		frame := packets[0][:n]
+		if frame[0] != 0 || frame[1] != 0 || frame[2] != 0 || frame[5] != 0 {
+			return 1, nil
+		}
+		size := int(binary.BigEndian.Uint16(frame[3:5]))
+		if size < 4 || size > frameSize-headerSize {
+			return 1, nil
+		}
+		copy(frame, frame[headerSize:headerSize+size])
+		sizes[0] = size
+		endpoints[0] = udpEndpoint{netip.AddrPortFrom(address.Addr().Unmap(), address.Port())}
+		return 1, nil
 	}
-	return receivers, actual, nil
+	return []conn.ReceiveFunc{receive}, uint16(socket.LocalAddr().(*net.UDPAddr).Port), nil
+}
+
+func (b *framedBind) Close() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.socket == nil {
+		return nil
+	}
+	err := b.socket.Close()
+	b.socket = nil
+	return err
 }
 
 func (b *framedBind) Send(buffers [][]byte, endpoint conn.Endpoint, offset int) error {
-	frames := make([][]byte, len(buffers))
-	storage := make([]byte, len(buffers)*frameSize)
-	for i, packet := range buffers {
+	peer, ok := endpoint.(udpEndpoint)
+	if !ok {
+		return conn.ErrWrongEndpointType
+	}
+	b.mu.Lock()
+	socket := b.socket
+	b.mu.Unlock()
+	if socket == nil {
+		return net.ErrClosed
+	}
+	var frame [frameSize]byte
+	for _, packet := range buffers {
 		payload := packet[offset:]
 		if len(payload) > frameSize-headerSize {
-			return &oversizePacket{}
+			return errors.New("WireGuard payload exceeds the Fast Liseck frame")
 		}
-		frame := storage[i*frameSize : (i+1)*frameSize : (i+1)*frameSize]
 		binary.BigEndian.PutUint16(frame[3:5], uint16(len(payload)))
 		copy(frame[headerSize:], payload)
-		frames[i] = frame
+		clear(frame[headerSize+len(payload):])
+		if _, err := socket.WriteToUDPAddrPort(frame[:], peer.AddrPort); err != nil {
+			return err
+		}
 	}
-	return b.Bind.Send(frames, endpoint, 0)
+	return nil
 }
 
-type oversizePacket struct{}
+func (b *framedBind) ParseEndpoint(address string) (conn.Endpoint, error) {
+	addr, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return nil, err
+	}
+	return udpEndpoint{addr}, nil
+}
 
-func (*oversizePacket) Error() string { return "WireGuard payload exceeds the Fast Liseck frame" }
+func (*framedBind) BatchSize() int { return 1 }
+
+func (*framedBind) SetMark(mark uint32) error {
+	if mark != 0 {
+		return errors.New("Fast Liseck does not support UDP socket marks")
+	}
+	return nil
+}
+
+func (*framedBind) SetReservedForEndpoint(netip.AddrPort, [3]byte) {}
+
+type udpEndpoint struct{ netip.AddrPort }
+
+func (udpEndpoint) ClearSrc()             {}
+func (udpEndpoint) SrcToString() string   { return "" }
+func (udpEndpoint) SrcIP() netip.Addr     { return netip.Addr{} }
+func (e udpEndpoint) DstToString() string { return e.String() }
+func (e udpEndpoint) DstIP() netip.Addr   { return e.Addr() }
+func (e udpEndpoint) DstToBytes() []byte {
+	encoded, _ := e.MarshalBinary()
+	return encoded
+}

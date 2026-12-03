@@ -62,7 +62,7 @@ func TestFastLiseckProfileIdentity(t *testing.T) {
 }
 
 func TestFastLiseckDatagramCompatibility(t *testing.T) {
-	bind := &framedBind{conn.NewStdNetBind(nil)}
+	bind := &framedBind{}
 	receivers, port, err := bind.Open(0)
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +76,8 @@ func TestFastLiseckDatagramCompatibility(t *testing.T) {
 	if err = socket.SetDeadline(time.Now().Add(4 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	raw := []byte{1, 0, 0, 0, 42, 17}
+	raw := bytes.Repeat([]byte{0x42}, 1296)
+	raw[0], raw[1], raw[2], raw[3] = 4, 0, 0, 0
 	frame := make([]byte, frameSize)
 	binary.BigEndian.PutUint16(frame[3:5], uint16(len(raw)))
 	copy(frame[6:], raw)

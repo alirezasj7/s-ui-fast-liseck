@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,13 +31,13 @@ import (
 	"github.com/sagernet/sing-box/transport/wireguard"
 	J "github.com/sagernet/sing/common/json"
 	M "github.com/sagernet/sing/common/metadata"
-	"github.com/sagernet/wireguard-go/conn"
 	"github.com/sagernet/wireguard-go/device"
 )
 
 func TestFastLiseckTunnelCarriesTCP(t *testing.T) {
+	document := strings.Repeat("over Fast Liseck\n", 4096)
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, "over Fast Liseck")
+		_, _ = io.WriteString(w, document)
 	}))
 	defer origin.Close()
 
@@ -93,7 +94,7 @@ func TestFastLiseckTunnelCarriesTCP(t *testing.T) {
 		_ = stack.Close()
 		t.Fatal(err)
 	}
-	client := device.NewDevice(ctx, stack, &framedBind{conn.NewStdNetBind(nil)}, &device.Logger{
+	client := device.NewDevice(ctx, stack, &framedBind{}, &device.Logger{
 		Verbosef: func(string, ...any) {}, Errorf: func(string, ...any) {},
 	}, 1)
 	defer client.Close()
@@ -118,7 +119,7 @@ func TestFastLiseckTunnelCarriesTCP(t *testing.T) {
 	}
 	defer response.Body.Close()
 	body, err := io.ReadAll(response.Body)
-	if err != nil || string(body) != "over Fast Liseck" {
-		t.Fatalf("unexpected tunneled response %q: %v", body, err)
+	if err != nil || string(body) != document {
+		t.Fatalf("unexpected tunneled response of %d bytes: %v", len(body), err)
 	}
 }
