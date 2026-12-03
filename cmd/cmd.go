@@ -91,7 +91,10 @@ func ParseCmd() {
 		case reset:
 			resetAdmin(assumeYes)
 		default:
-			updateAdmin(username, password)
+			if err := updateAdmin(username, password); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
 			showAdmin()
 		}
 

@@ -6,12 +6,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alireza0/s-ui/core"
 	"github.com/alireza0/s-ui/core/protocol/fastliseck"
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
 )
 
 func TestFastLiseckManagedClientProfile(t *testing.T) {
+	previous := corePtr
+	NewConfigService(core.NewCore())
+	t.Cleanup(func() { corePtr = previous })
 	if err := database.InitDB(filepath.Join(t.TempDir(), "panel.db")); err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +34,7 @@ func TestFastLiseckManagedClientProfile(t *testing.T) {
 	}
 	assignments, _ := json.Marshal([]uint{in.Id})
 	data, _ := json.Marshal(model.Client{Name: "alice", Enable: true,
-		Inbounds: assignments, Config: json.RawMessage("{}")})
+		Inbounds: assignments, Config: json.RawMessage("{}"), Links: json.RawMessage("[]")})
 	if _, err := s.ClientService.Save(db, "new", data, "panel.example.com"); err != nil {
 		t.Fatal(err)
 	}

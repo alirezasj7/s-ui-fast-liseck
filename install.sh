@@ -348,13 +348,13 @@ install_base() {
     echo -e "${yellow}$(t installing_base)${plain}"
     case "${release}" in
     centos | almalinux | rocky | oracle)
-        yum -y update && yum install -y -q wget curl tar
+        yum install -y -q wget curl tar
         ;;
     fedora | rhel)
-        dnf -y update && dnf install -y -q wget curl tar
+        dnf install -y -q wget curl tar
         ;;
     arch | manjaro | parch)
-        pacman -Syu && pacman -Syu --noconfirm wget curl tar
+        pacman -S --needed --noconfirm wget curl tar
         ;;
     opensuse-tumbleweed)
         zypper refresh && zypper -q install -y wget curl tar
@@ -607,14 +607,6 @@ install_s-ui() {
         ;;
     esac
 
-    if [[ -e /usr/local/s-ui/ ]]; then
-        if [[ "${init_system}" == "systemd" ]]; then
-            systemctl stop s-ui
-        elif [[ "${init_system}" == "openrc" ]]; then
-            rc-service s-ui stop 2>/dev/null
-        fi
-    fi
-
     if ! tar zxf "$archive" -C "$workdir"; then
         echo -e "${red}$(t extract_fail)${plain}"
         df -h "$workdir" /usr/local 2>/dev/null
@@ -622,7 +614,18 @@ install_s-ui() {
     fi
     rm -f "$archive"
 
-    chmod +x s-ui/sui s-ui/s-ui.sh
+    chmod +x s-ui/sui s-ui/s-ui.sh || exit 1
+    if ! "$workdir/s-ui/sui" -v >/dev/null 2>&1; then
+        echo -e "${red}$(t broken_bin)${plain}"
+        exit 1
+    fi
+    if [[ -e /usr/local/s-ui/ ]]; then
+        if [[ "${init_system}" == "systemd" ]]; then
+            systemctl stop s-ui
+        else
+            rc-service s-ui stop 2>/dev/null
+        fi
+    fi
     cp s-ui/s-ui.sh /usr/bin/s-ui
     if ! cp -rf s-ui /usr/local/; then
         echo -e "${red}$(t extract_fail)${plain}"
@@ -662,5 +665,5 @@ install_s-ui() {
 }
 
 echo -e "${green}$(t executing)${plain}"
-install_base
-install_s-ui $1
+install_base || exit 1
+install_s-ui "$@"
