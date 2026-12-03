@@ -1,0 +1,20 @@
+[Unit]
+Description=Kernel WireGuard gateway for an S-UI Fast Liseck inbound
+Wants=network-online.target
+After=network-online.target s-ui.service
+
+[Service]
+EnvironmentFile=/etc/default/s-ui-fast-liseck-kernel
+ExecStart=/usr/bin/python3 -I /usr/local/lib/s-ui/kernel-fast-liseck.py $FAST_LISECK_KERNEL_ARGS
+ExecStopPost=/usr/bin/python3 -I /usr/local/lib/s-ui/kernel-fast-liseck.py --cleanup
+RuntimeDirectory=sui-fast-liseck-kernel
+RuntimeDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+LimitNOFILE=4096
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=multi-user.target

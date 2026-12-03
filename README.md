@@ -20,6 +20,16 @@ The installer verifies the release archive, starts the service and prints the pa
 
 The Fast Liseck UDP listener handles the 1510-byte framing directly inside S-UI. It uses a userspace WireGuard stack, so it needs neither a separate gateway nor a kernel WireGuard interface. Existing profiles only remain valid for the server and keys that issued them. This panel generates new profiles for its own peers.
 
+## Optional Linux kernel gateway
+
+On a systemd server with Linux WireGuard, `wireguard-tools`, `nftables`, and Python 3, the same Fast Liseck framing can run in front of kernel WireGuard. From this checkout run as root:
+
+```bash
+bash scripts/install-kernel-fast-liseck.sh INBOUND_ID PUBLIC_IPV4 WAN_INTERFACE
+```
+
+Set that inbound’s public host to the server IPv4 and download the profile from **Clients**. The kernel service follows creation, removal, and quota or expiry changes for that single enabled inbound. It updates client traffic totals through the panel database. The fast path uses Linux routing and NAT, so sing-box DNS hijacking, route rules, session views, and traffic history graphs do not apply to those packets. The optional fourth command argument leaves traffic from a trusted relay IPv4 on the regular S-UI listener. The kernel gateway uses UDP ports 19092 and 51824 internally. Stop it with `systemctl stop s-ui-fast-liseck-kernel` to return the public port to regular S-UI routing.
+
 ## Existing S-UI installations
 
 A clean install is the default. If replacing an existing S-UI install, back up its database and config first and remove dependencies on unsupported inbounds from routing rules and client assignments. Then rerun the installer with `SUI_MIGRATE_EXISTING=1`. The fork leaves unsupported records in the database, and their listeners do not start. Do not reuse a UDP port already occupied by an existing Fast Liseck gateway or another service.

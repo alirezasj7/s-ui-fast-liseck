@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Use Linux WireGuard for one Fast Liseck inbound managed by S-UI."""
+
+import argparse
+import base64
+import hashlib
+import hmac
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import selectors
+import signal
+import socket
+import sqlite3
+import subprocess
+import tempfile
+import time
+from collections import Counter
+
+
+DEVICE = "wg-sui-fl"
+TABLE = "sui_fast_liseck_kernel"
+STATE = Path("/run/sui-fast-liseck-kernel/state")
+PORT = 51824
+
+
+def command(*args, data=None, check=True):
+    return subprocess.run(args, input=data, text=True, capture_output=True, check=check, timeout=7).stdout
+
+
+def cleanup():
+    if not STATE.exists():
+        return
+    prior = STATE.read_text().strip()
+    command("nft", "delete", "table", "inet", TABLE, check=False)
+    command("ip", "link", "del", DEVICE, check=False)
+    if prior == "0":
+        command("sysctl", "-qw", "net.ipv4.ip_forward=0")
+    STATE.unlink(missing_ok=True)
+
+
+def profile(db, inbound):
+    row = db.execute(
+        "select options from inbounds where id=? and type='fast-liseck' and enable=1", (inbound,)
+    ).fetchone()
+    if not row:
+        raise RuntimeError("Fast Liseck inbound is disabled or missing")
+    options = json.loads(row[0])
+    key = base64.b64decode(options["private_key"], validate=True)
+    if len(key) != 32:
+        raise RuntimeError("Invalid Fast Liseck server key")
+    peers = []
+    for (client,) in db.execute("""
+        select distinct c.id from clients c, json_each(cast(c.inbounds as text)) b
+        where b.value=? and c.enable=1 and (c.expiry<=0 or c.expiry>unixepoch())
+        and (c.volume<=0 or c.up+c.down<c.volume)
+        order by c.id
+    """, (inbound,)):
+        if not 0 < client < (1 << 22) - 2:
+            raise RuntimeError("Client ID exceeds the Fast Liseck IPv4 pool")
+        peers.append(client)
+    return options, key, peers
+
+
+class Peers:
+    def __init__(self, db, inbound):
+        self.db = db
+        self.inbound = inbound
+        self.snapshot = None
+        self.clients = {}
+        self.stats = {}
+
+    def account(self):
+        current = {}
+        deltas = []
+        for line in command("wg", "show", DEVICE, "transfer").splitlines():
+            peer, rx, tx = line.split()
+            client = self.clients.get(peer)
+            if client is None:
+                continue
+            rx, tx = int(rx), int(tx)
+            old_rx, old_tx = self.stats.get(peer, (0, 0))
+            up = rx - old_rx if rx >= old_rx else rx
+            down = tx - old_tx if tx >= old_tx else tx
+            current[peer] = (rx, tx)
+            if up or down:
+                deltas.append((up, down, client))
+        if deltas:
+            with self.db:
+                self.db.executemany(
+                    "update clients set up=up+?, down=down+?, online_at=unixepoch() where id=?", deltas
+                )
+        self.stats = current
+
+    def sync(self, public_port):
+        self.account()
+        options, key, peers = profile(self.db, self.inbound)
+        if options["listen_port"] != public_port:
+            raise RuntimeError("Fast Liseck port changed; restart its kernel service")
+        identity = key, tuple(peers)
+        if self.snapshot == identity:
+            return bool(options.get("redundant_send"))
+        clients = {}
+        config = f"[Interface]\nPrivateKey = {options['private_key']}\nListenPort = {PORT}\n"
+        for client in peers:
+            secret = hmac.new(key, b"s-ui-fast-liseck/peer-key/v1:" + client.to_bytes(8, "big"),
+                              hashlib.sha256).digest()
+            public = command("wg", "pubkey", data=base64.b64encode(secret).decode() + "\n").strip()
+            addr = ipaddress.IPv4Address(int(ipaddress.IPv4Address("10.64.0.0")) + client + 1)
+            config += f"\n[Peer]\nPublicKey = {public}\nAllowedIPs = {addr}/32\n"
+            clients[public] = client
+        with tempfile.NamedTemporaryFile(mode="w", dir=STATE.parent) as file:
+            file.write(config)
+            file.flush()
+            command("wg", "syncconf", DEVICE, file.name)
+        self.clients = clients
+        self.snapshot = identity
+        return bool(options.get("redundant_send"))
+
+
+def setup_firewall(args, port, forward):
+    direct = f"ip daddr {args.address} udp dport {port}"
+    if args.relay:
+        direct = f"ip saddr != {args.relay} " + direct
+    deny = "{ 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 }"
+    guard = "drop" if forward == "0" else ""
+    command("nft", "-f", "-", data=f"""
+table inet {TABLE} {{
+    chain prerouting {{
+        type nat hook prerouting priority dstnat; policy accept;
+        {direct} redirect to :{args.gateway_port}
+    }}
+    chain input {{
+        type filter hook input priority -5; policy accept;
+        iifname "{DEVICE}" drop
+        iifname != "lo" udp dport {PORT} drop
+        udp dport {args.gateway_port} ct original proto-dst != {port} drop
+    }}
+    chain forward {{
+        type filter hook forward priority 0; policy accept;
+        iifname "{DEVICE}" ip daddr {deny} drop
+        iifname "{DEVICE}" ip daddr 168.63.129.16 drop
+        iifname "{DEVICE}" oifname "{args.wan}" ip saddr 10.64.0.0/10 accept
+        iifname "{args.wan}" oifname "{DEVICE}" ct state established,related accept
+        iifname "{DEVICE}" drop
+        oifname "{DEVICE}" drop
+        {guard}
+    }}
+    chain postrouting {{
+        type nat hook postrouting priority srcnat; policy accept;
+        iifname "{DEVICE}" oifname "{args.wan}" ip saddr 10.64.0.0/10 masquerade
+    }}
+}}
+""")
+
+
+def gateway(front, peers, public_port, redundant, state):
+    sessions = {}
+    per_ip = Counter()
+    with selectors.DefaultSelector() as selector:
+        selector.register(front, selectors.EVENT_READ, None)
+
+        def drop(address, backend):
+            selector.unregister(backend)
+            backend.close()
+            del sessions[address]
+            per_ip[address[0]] -= 1
+            if not per_ip[address[0]]:
+                del per_ip[address[0]]
+
+        next_sync = time.monotonic() + 1
+        try:
+            while not state["stop"]:
+                now = time.monotonic()
+                if now >= next_sync:
+                    redundant = peers.sync(public_port)
+                    for address, (backend, stamp, _) in list(sessions.items()):
+                        if now - stamp > 180:
+                            drop(address, backend)
+                    next_sync = now + 1
+                for event, _ in selector.select(max(0, next_sync - time.monotonic())):
+                    try:
+                        if event.data is None:
+                            data, address = front.recvfrom(1511)
+                            length = int.from_bytes(data[3:5], "big")
+                            if len(data) not in (1360, 1510) or not 4 <= length <= len(data) - 6:
+                                continue
+                            if data[:3] != bytes(3) or data[5] != 0:
+                                continue
+                            if address not in sessions:
+                                if data[6] != 1 or len(sessions) >= 1024 or per_ip[address[0]] >= 64:
+                                    continue
+                                backend = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                                try:
+                                    backend.connect(("127.0.0.1", PORT))
+                                    backend.setblocking(False)
+                                    selector.register(backend, selectors.EVENT_READ, address)
+                                except OSError:
+                                    backend.close()
+                                    continue
+                                per_ip[address[0]] += 1
+                            else:
+                                backend, _, _ = sessions[address]
+                            sessions[address] = (backend, now, len(data))
+                            backend.send(data[6:6 + length])
+                        else:
+                            address = event.data
+                            _, _, size = sessions[address]
+                            data = event.fileobj.recv(1511)
+                            if 4 <= len(data) <= size - 6:
+                                frame = bytes(3) + len(data).to_bytes(2, "big") + bytes(1) + data
+                                frame = frame.ljust(size, b"\0")
+                                front.sendto(frame, address)
+                                if redundant and size == 1360:
+                                    front.sendto(frame, address)
+                    except (BlockingIOError, ConnectionRefusedError, ConnectionResetError):
+                        continue
+        finally:
+            for address, (backend, _, _) in list(sessions.items()):
+                drop(address, backend)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--db", default="/usr/local/s-ui/db/s-ui.db")
+    parser.add_argument("--inbound", type=int)
+    parser.add_argument("--wan")
+    parser.add_argument("--address", type=ipaddress.IPv4Address)
+    parser.add_argument("--relay", type=ipaddress.IPv4Address)
+    parser.add_argument("--gateway-port", type=int, default=19092)
+    parser.add_argument("--cleanup", action="store_true")
+    args = parser.parse_args()
+    if args.cleanup:
+        cleanup()
+        return
+    if not args.inbound or not args.address or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", args.wan or ""):
+        parser.error("--inbound, --address and --wan are required")
+    db = sqlite3.connect(f"file:{args.db}?mode=rw", uri=True, timeout=3)
+    options, _, _ = profile(db, args.inbound)
+    port = options["listen_port"]
+    if not 1 <= port <= 65535 or not 1 <= args.gateway_port <= 65535 or len({port, PORT, args.gateway_port}) != 3:
+        parser.error("The public port, gateway port and WireGuard port must be different and valid")
+    forward = command("sysctl", "-n", "net.ipv4.ip_forward").strip()
+    state = {"stop": False}
+    signal.signal(signal.SIGTERM, lambda *_: state.update(stop=True))
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as front:
+        front.bind((str(args.address), args.gateway_port))
+        front.setblocking(False)
+        command("ip", "link", "add", DEVICE, "type", "wireguard")
+        try:
+            STATE.write_text(forward)
+            command("ip", "addr", "add", "10.64.0.1/10", "dev", DEVICE)
+            command("ip", "link", "set", DEVICE, "mtu", "1280", "up")
+            peers = Peers(db, args.inbound)
+            redundant = peers.sync(port)
+            setup_firewall(args, port, forward)
+            if forward == "0":
+                command("sysctl", "-qw", "net.ipv4.ip_forward=1")
+            print(f"Fast Liseck inbound {args.inbound} uses kernel WireGuard on UDP {port}", flush=True)
+            gateway(front, peers, port, redundant, state)
+            peers.account()
+        finally:
+            cleanup()
+            db.close()
+
+
+if __name__ == "__main__":
+    main()
