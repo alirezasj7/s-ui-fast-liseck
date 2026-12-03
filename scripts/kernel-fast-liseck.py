@@ -273,6 +273,12 @@ def selected_inbound(db, args):
     return None
 
 
+def panel_routing_ready():
+    listeners = command("ss", "-H", "-lntu", "src", f"127.0.0.1:{PANEL_PORT}")
+    transports = {row.split()[0] for row in listeners.splitlines() if row.strip()}
+    return {"tcp", "udp"} <= transports
+
+
 def serve(args, db, inbound, port, state):
     forward = command("sysctl", "-n", "net.ipv4.ip_forward").strip()
     if args.panel_routing:
@@ -341,13 +347,9 @@ def main():
             if choice is None:
                 time.sleep(1)
                 continue
-            if args.panel_routing:
-                try:
-                    with socket.create_connection(("127.0.0.1", PANEL_PORT), timeout=1):
-                        pass
-                except OSError:
-                    time.sleep(1)
-                    continue
+            if args.panel_routing and not panel_routing_ready():
+                time.sleep(1)
+                continue
             serve(args, db, *choice, state)
     finally:
         db.close()

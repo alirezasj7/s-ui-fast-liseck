@@ -34,9 +34,16 @@ func prepareFastLiseck(tx *gorm.DB, in *model.Inbound, hostname string) error {
 				return err
 			}
 			options.PrivateKey = current.PrivateKey
+			if options.KernelRouting == nil {
+				options.KernelRouting = current.KernelRouting
+			}
 		}
 	}
 	if options.PrivateKey == "" {
+		if options.KernelRouting == nil {
+			useKernel := false
+			options.KernelRouting = &useKernel
+		}
 		key, err := ecdh.X25519().GenerateKey(rand.Reader)
 		if err != nil {
 			return err

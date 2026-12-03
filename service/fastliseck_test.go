@@ -32,6 +32,9 @@ func TestFastLiseckManagedClientProfile(t *testing.T) {
 	if err := json.Unmarshal(in.Options, &options); err != nil || options.PrivateKey == "" {
 		t.Fatal("server key was not persisted", err)
 	}
+	if options.KernelRouting == nil || *options.KernelRouting {
+		t.Fatal("new Fast Liseck inbound must use the built-in listener by default")
+	}
 	assignments, _ := json.Marshal([]uint{in.Id})
 	data, _ := json.Marshal(model.Client{Name: "alice", Enable: true,
 		Inbounds: assignments, Config: json.RawMessage("{}"), Links: json.RawMessage("[]")})
@@ -59,5 +62,30 @@ func TestFastLiseckManagedClientProfile(t *testing.T) {
 	}
 	if _, err = s.FastLiseckProfile(client.Id, in.Id); err == nil {
 		t.Fatal("disabled client still has a downloadable profile")
+	}
+}
+
+func TestFastLiseckKernelChoiceSurvivesOlderPanelEdits(t *testing.T) {
+	if err := database.InitDB(filepath.Join(t.TempDir(), "panel.db")); err != nil {
+		t.Fatal(err)
+	}
+	db := database.GetDB()
+	in := model.Inbound{Type: fastliseck.Type, Tag: "fl", Options: json.RawMessage(`{"listen_port":9091,"kernel_routing":true}`)}
+	if err := prepareFastLiseck(db, &in, "panel.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&in).Error; err != nil {
+		t.Fatal(err)
+	}
+	in.Options = json.RawMessage(`{"listen_port":9092}`)
+	if err := prepareFastLiseck(db, &in, "panel.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	var options fastliseck.Options
+	if err := json.Unmarshal(in.Options, &options); err != nil {
+		t.Fatal(err)
+	}
+	if options.KernelRouting == nil || !*options.KernelRouting {
+		t.Fatal("an edit without the kernel routing setting cleared the stored choice")
 	}
 }

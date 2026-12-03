@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sqlite3
 import unittest
+from unittest.mock import patch
 
 
 spec = importlib.util.spec_from_file_location(
@@ -41,6 +42,16 @@ class InboundSelectionTest(unittest.TestCase):
         self.assertEqual(gateway.selected_inbound(self.db, self.args), (2, 9092))
         self.db.execute("update inbounds set options=? where id=2", (json.dumps({"listen_port": 9093}),))
         self.assertEqual(gateway.selected_inbound(self.db, self.args), (2, 9093))
+
+
+class PanelRoutingReadinessTest(unittest.TestCase):
+    def test_waits_for_both_loopback_listeners_without_sending_traffic(self):
+        tcp = "tcp LISTEN 0 4096 127.0.0.1:19094 0.0.0.0:*\n"
+        udp = "udp UNCONN 0 0 127.0.0.1:19094 0.0.0.0:*\n"
+        with patch.object(gateway, "command", side_effect=[tcp, tcp + udp]) as command:
+            self.assertFalse(gateway.panel_routing_ready())
+            self.assertTrue(gateway.panel_routing_ready())
+        command.assert_called_with("ss", "-H", "-lntu", "src", "127.0.0.1:19094")
 
 
 if __name__ == "__main__":

@@ -371,7 +371,8 @@ install_base() {
 
 install_kernel_dependencies() {
     if command -v python3 >/dev/null && command -v wg >/dev/null &&
-       command -v nft >/dev/null && command -v ip >/dev/null && command -v sysctl >/dev/null; then
+       command -v nft >/dev/null && command -v ip >/dev/null && command -v ss >/dev/null &&
+       command -v sysctl >/dev/null; then
         return 0
     fi
     case "$release" in

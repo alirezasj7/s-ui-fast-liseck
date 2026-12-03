@@ -40,6 +40,7 @@ fi
 umask 077
 printf 'FAST_LISECK_KERNEL_ARGS=%s\n' "$args" > "/etc/default/$unit"
 if $panel_routing; then
+    command -v ss >/dev/null
     install -d -m 755 /etc/systemd/system/s-ui.service.d
     printf '[Service]\nEnvironment=SUI_FAST_LISECK_KERNEL_ROUTING=1\n' > /etc/systemd/system/s-ui.service.d/fast-liseck-routing.conf
 fi

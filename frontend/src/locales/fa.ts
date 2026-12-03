@@ -1,5 +1,5 @@
 export default {
-  fastLiseck: { publicHost: 'آدرس عمومی سرور', udpPort: 'پورت UDP', download: 'دانلود کانفیگ Fast Liseck', redundantSend: 'ارسال دوبارهٔ بسته‌های کوتاه برای مسیر پُرافت', kernelRouting: 'WireGuard کرنل لینوکس', kernelRoutingHint: 'گیت‌وی نصب‌شده اولین ورودی فعال با این گزینه را انتخاب می‌کند. مسیر خروجی، از جمله WARP، از پنل پیروی می‌کند.' },
+  fastLiseck: { publicHost: 'آدرس عمومی سرور', udpPort: 'پورت UDP', download: 'دانلود کانفیگ Fast Liseck', redundantSend: 'ارسال دوبارهٔ بسته‌های کوتاه برای مسیر پُرافت', kernelRouting: 'WireGuard کرنل لینوکس', kernelRoutingHint: 'اختیاری. حالت داخلی هم از WARP پشتیبانی می‌کند. گیت‌وی نصب‌شده اولین ورودی فعال با این گزینه را انتخاب می‌کند.' },
   success: "موفق",
   failed: "خطا",
   enable: "فعال",
