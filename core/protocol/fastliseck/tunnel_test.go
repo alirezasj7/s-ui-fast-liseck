@@ -99,7 +99,7 @@ func testTunnelCarriesTCP(t *testing.T, wireSize int) {
 		_ = stack.Close()
 		t.Fatal(err)
 	}
-	client := device.NewDevice(ctx, stack, &framedBind{defaultFrameSize: wireSize}, &device.Logger{
+	client := device.NewDevice(ctx, &guardedStack{Device: stack}, &framedBind{defaultFrameSize: wireSize}, &device.Logger{
 		Verbosef: func(string, ...any) {}, Errorf: func(string, ...any) {},
 	}, 1)
 	defer client.Close()
