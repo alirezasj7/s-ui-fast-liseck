@@ -28,6 +28,9 @@ POLICY_TABLE = 20994
 POLICY_MARK = "0x46534c"
 POLICY_PRIORITY = 10994
 PANEL_PORT = 19094
+COMPACT_FRAME = 1360
+LEGACY_FRAME = 1510
+WIREGUARD_HANDSHAKE_SIZES = {1: 148, 2: 92, 3: 64}
 
 
 class InboundChanged(Exception):
@@ -190,6 +193,20 @@ table inet {TABLE} {{
 """)
 
 
+def wireguard_payload(data):
+    if len(data) < 4:
+        return b"", 0
+    if data[1:4] == bytes(3):
+        valid_handshake = len(data) == WIREGUARD_HANDSHAKE_SIZES.get(data[0])
+        if valid_handshake or (data[0] == 4 and len(data) >= 32):
+            return data, 0
+    if len(data) in (COMPACT_FRAME, LEGACY_FRAME) and data[:3] == bytes(3) and data[5] == 0:
+        length = int.from_bytes(data[3:5], "big")
+        if 4 <= length <= len(data) - 6:
+            return data[6:6 + length], len(data)
+    return b"", 0
+
+
 def gateway(front, peers, public_port, redundant, state, selection):
     sessions = {}
     per_ip = Counter()
@@ -219,14 +236,12 @@ def gateway(front, peers, public_port, redundant, state, selection):
                 for event, _ in selector.select(max(0, next_sync - time.monotonic())):
                     try:
                         if event.data is None:
-                            data, address = front.recvfrom(1511)
-                            length = int.from_bytes(data[3:5], "big")
-                            if len(data) not in (1360, 1510) or not 4 <= length <= len(data) - 6:
-                                continue
-                            if data[:3] != bytes(3) or data[5] != 0:
+                            data, address = front.recvfrom(LEGACY_FRAME + 1)
+                            payload, size = wireguard_payload(data)
+                            if not payload:
                                 continue
                             if address not in sessions:
-                                if data[6] != 1 or len(sessions) >= 1024 or per_ip[address[0]] >= 64:
+                                if payload[0] != 1 or len(sessions) >= 1024 or per_ip[address[0]] >= 64:
                                     continue
                                 backend = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
                                 try:
@@ -239,17 +254,19 @@ def gateway(front, peers, public_port, redundant, state, selection):
                                 per_ip[address[0]] += 1
                             else:
                                 backend, _, _ = sessions[address]
-                            sessions[address] = (backend, now, len(data))
-                            backend.send(data[6:6 + length])
+                            sessions[address] = (backend, now, size)
+                            backend.send(payload)
                         else:
                             address = event.data
                             _, _, size = sessions[address]
-                            data = event.fileobj.recv(1511)
-                            if 4 <= len(data) <= size - 6:
+                            data = event.fileobj.recv(LEGACY_FRAME + 1)
+                            if size == 0:
+                                front.sendto(data, address)
+                            elif 4 <= len(data) <= size - 6:
                                 frame = bytes(3) + len(data).to_bytes(2, "big") + bytes(1) + data
                                 frame = frame.ljust(size, b"\0")
                                 front.sendto(frame, address)
-                                if redundant and size == 1360:
+                                if redundant and size == COMPACT_FRAME:
                                     front.sendto(frame, address)
                     except (BlockingIOError, ConnectionRefusedError, ConnectionResetError):
                         continue

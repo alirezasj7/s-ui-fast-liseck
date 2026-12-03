@@ -31,10 +31,12 @@ import (
 	"github.com/sagernet/sing-box/transport/wireguard"
 	J "github.com/sagernet/sing/common/json"
 	M "github.com/sagernet/sing/common/metadata"
+	"github.com/sagernet/wireguard-go/conn"
 	"github.com/sagernet/wireguard-go/device"
 )
 
 func TestFastLiseckTunnelCarriesTCP(t *testing.T) {
+	t.Run("standard", func(t *testing.T) { testTunnelCarriesTCP(t, 0) })
 	t.Run("legacy", func(t *testing.T) { testTunnelCarriesTCP(t, frameSize) })
 	t.Run("compact", func(t *testing.T) { testTunnelCarriesTCP(t, compactFrameSize) })
 }
@@ -99,7 +101,11 @@ func testTunnelCarriesTCP(t *testing.T, wireSize int) {
 		_ = stack.Close()
 		t.Fatal(err)
 	}
-	client := device.NewDevice(ctx, &guardedStack{Device: stack}, &framedBind{defaultFrameSize: wireSize}, &device.Logger{
+	var bind conn.Bind = &framedBind{defaultFrameSize: wireSize}
+	if wireSize == 0 {
+		bind = conn.NewStdNetBind(nil)
+	}
+	client := device.NewDevice(ctx, &guardedStack{Device: stack}, bind, &device.Logger{
 		Verbosef: func(string, ...any) {}, Errorf: func(string, ...any) {},
 	}, 1)
 	defer client.Close()

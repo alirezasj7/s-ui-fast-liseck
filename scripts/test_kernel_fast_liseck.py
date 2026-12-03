@@ -54,5 +54,15 @@ class PanelRoutingReadinessTest(unittest.TestCase):
         command.assert_called_with("ss", "-H", "-lntu", "src", "127.0.0.1:19094")
 
 
+class WireGuardDatagramTest(unittest.TestCase):
+    def test_decodes_standard_and_framed_handshakes(self):
+        handshake = b"\x01" + bytes(147)
+        self.assertEqual(gateway.wireguard_payload(handshake), (handshake, 0))
+        for size in (1360, 1510):
+            frame = bytes(3) + len(handshake).to_bytes(2, "big") + bytes(1) + handshake
+            self.assertEqual(gateway.wireguard_payload(frame.ljust(size, b"\x00")), (handshake, size))
+        self.assertEqual(gateway.wireguard_payload(handshake[:-1]), (b"", 0))
+
+
 if __name__ == "__main__":
     unittest.main()

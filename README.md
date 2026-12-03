@@ -18,7 +18,7 @@ The installer verifies the release archive, starts the service and prints the pa
 2. Open **Clients**, add or edit a client and select the Fast Liseck inbound. The download icon on that client provides a private `.conf` file for Throne Lite. Clients can also use the other supported inbounds.
 3. Disable the client or unassign the inbound to revoke the peer. Keep the panel database backed up. Its WireGuard keys are needed to preserve previously downloaded profiles.
 
-New Fast Liseck inbounds start with the built-in WireGuard listener. Select WARP as the outbound in the panel to use it for all clients routed to that outbound. The installer provisions the optional Linux kernel gateway on systemd when its dependencies are available. To use it, turn on **Linux kernel WireGuard** under **Inbounds → Fast Liseck**. The gateway picks the first enabled inbound with this option. Both paths support 1360-byte and legacy 1510-byte frames and use the same client profile.
+New Fast Liseck inbounds start with the built-in WireGuard listener. Select WARP as the outbound in the panel to use it for all clients routed to that outbound. The installer provisions the optional Linux kernel gateway on systemd when its dependencies are available. To use it, turn on **Linux kernel WireGuard** under **Inbounds → Fast Liseck**. The gateway picks the first enabled inbound with this option. Both paths accept standard WireGuard datagrams as well as 1360-byte and legacy 1510-byte frames, so clients can use the same profile even if their importer ignores the frame-size comment.
 
 ## Linux kernel gateway
 

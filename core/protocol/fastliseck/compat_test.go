@@ -87,11 +87,18 @@ func TestFastLiseckDatagramCompatibility(t *testing.T) {
 	}
 	sizes, endpoints := make([]int, len(packets)), make([]conn.Endpoint, len(packets))
 	ipv4 := receivers[0]
+	reply := make([]byte, 2048)
 	if _, err := socket.Write(raw); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := ipv4(packets, sizes, endpoints); err != nil || n != 1 || sizes[0] != 0 {
-		t.Fatalf("unframed datagram accepted: n=%d size=%d err=%v", n, sizes[0], err)
+	if n, err := ipv4(packets, sizes, endpoints); err != nil || n != 1 || !bytes.Equal(packets[0][:sizes[0]], raw) {
+		t.Fatalf("standard datagram was not received: n=%d size=%d err=%v", n, sizes[0], err)
+	}
+	if err := bind.Send([][]byte{raw}, endpoints[0], 0); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := socket.Read(reply); err != nil || !bytes.Equal(raw, reply[:n]) {
+		t.Fatalf("standard reply was not preserved: n=%d err=%v", n, err)
 	}
 	if _, err := socket.Write(frame); err != nil {
 		t.Fatal(err)
@@ -102,7 +109,6 @@ func TestFastLiseckDatagramCompatibility(t *testing.T) {
 	if err := bind.Send([][]byte{raw}, endpoints[0], 0); err != nil {
 		t.Fatal(err)
 	}
-	reply := make([]byte, 2048)
 	if n, err := socket.Read(reply); err != nil || !bytes.Equal(frame, reply[:n]) {
 		t.Fatalf("incompatible frame: n=%d err=%v", n, err)
 	}
