@@ -79,7 +79,7 @@ func (o Options) Profile(id uint) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return fmt.Appendf(nil, "[Interface]\nPrivateKey = %s\nAddress = %s/32\nDNS = 1.1.1.1, 8.8.8.8\nMTU = %d\n\n[Peer]\nPublicKey = %s\nEndpoint = %s\nAllowedIPs = 0.0.0.0/0\nPersistentKeepalive = 25\n",
-		base64.StdEncoding.EncodeToString(key.Bytes()), address, MTU,
+	return fmt.Appendf(nil, "# FastLiseckFrameSize = %d\n[Interface]\nPrivateKey = %s\nAddress = %s/32\nDNS = 1.1.1.1, 8.8.8.8\nMTU = %d\n\n[Peer]\nPublicKey = %s\nEndpoint = %s\nAllowedIPs = 0.0.0.0/0\nPersistentKeepalive = 25\n",
+		compactFrameSize, base64.StdEncoding.EncodeToString(key.Bytes()), address, MTU,
 		base64.StdEncoding.EncodeToString(serverKey.PublicKey().Bytes()), net.JoinHostPort(o.PublicHost, strconv.Itoa(int(o.Port)))), nil
 }

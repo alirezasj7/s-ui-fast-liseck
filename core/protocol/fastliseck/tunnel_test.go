@@ -35,6 +35,11 @@ import (
 )
 
 func TestFastLiseckTunnelCarriesTCP(t *testing.T) {
+	t.Run("legacy", func(t *testing.T) { testTunnelCarriesTCP(t, frameSize) })
+	t.Run("compact", func(t *testing.T) { testTunnelCarriesTCP(t, compactFrameSize) })
+}
+
+func testTunnelCarriesTCP(t *testing.T, wireSize int) {
 	document := strings.Repeat("over Fast Liseck\n", 4096)
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, document)
@@ -94,7 +99,7 @@ func TestFastLiseckTunnelCarriesTCP(t *testing.T) {
 		_ = stack.Close()
 		t.Fatal(err)
 	}
-	client := device.NewDevice(ctx, stack, &framedBind{}, &device.Logger{
+	client := device.NewDevice(ctx, stack, &framedBind{defaultFrameSize: wireSize}, &device.Logger{
 		Verbosef: func(string, ...any) {}, Errorf: func(string, ...any) {},
 	}, 1)
 	defer client.Close()
