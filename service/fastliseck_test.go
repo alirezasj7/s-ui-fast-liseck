@@ -1,0 +1,59 @@
+package service
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/alireza0/s-ui/core/protocol/fastliseck"
+	"github.com/alireza0/s-ui/database"
+	"github.com/alireza0/s-ui/database/model"
+)
+
+func TestFastLiseckManagedClientProfile(t *testing.T) {
+	if err := database.InitDB(filepath.Join(t.TempDir(), "panel.db")); err != nil {
+		t.Fatal(err)
+	}
+	db := database.GetDB()
+	s := InboundService{}
+	if err := s.Save(db, "new", json.RawMessage(`{"tag":"fl","type":"fast-liseck","listen_port":9091,"public_host":"vpn.example.com"}`), "", "panel.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	var in model.Inbound
+	if err := db.Where("tag = ?", "fl").First(&in).Error; err != nil {
+		t.Fatal(err)
+	}
+	var options fastliseck.Options
+	if err := json.Unmarshal(in.Options, &options); err != nil || options.PrivateKey == "" {
+		t.Fatal("server key was not persisted", err)
+	}
+	assignments, _ := json.Marshal([]uint{in.Id})
+	data, _ := json.Marshal(model.Client{Name: "alice", Enable: true,
+		Inbounds: assignments, Config: json.RawMessage("{}")})
+	if _, err := s.ClientService.Save(db, "new", data, "panel.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	var client model.Client
+	if err := db.Where("name = ?", "alice").First(&client).Error; err != nil {
+		t.Fatal(err)
+	}
+	profile, err := s.FastLiseckProfile(client.Id, in.Id)
+	if err != nil || !strings.Contains(string(profile), "vpn.example.com:9091") {
+		t.Fatal("managed profile missing", err)
+	}
+	compiled, err := s.GetAllConfig(db)
+	if err != nil || len(compiled) != 1 || !strings.Contains(string(compiled[0]), "alice") {
+		t.Fatal("enabled client not configured as a peer", err)
+	}
+	if err = db.Model(&client).Update("enable", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	compiled, err = s.GetAllConfig(db)
+	if err != nil || len(compiled) != 1 || strings.Contains(string(compiled[0]), "alice") {
+		t.Fatal("disabled client still configured as a peer", err)
+	}
+	if _, err = s.FastLiseckProfile(client.Id, in.Id); err == nil {
+		t.Fatal("disabled client still has a downloadable profile")
+	}
+}

@@ -35,7 +35,7 @@ const (
 )
 
 // Only a plain dotted tag reaches a URL or the restart script.
-var releaseTagPattern = regexp.MustCompile(`^v?[0-9]+(\.[0-9]+)*$`)
+var releaseTagPattern = regexp.MustCompile(`^fast-liseck-v[0-9]+(\.[0-9]+)*$`)
 
 var upgrading atomic.Bool
 
