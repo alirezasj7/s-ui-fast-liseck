@@ -2,6 +2,8 @@ package service
 
 import (
 	"encoding/json"
+	"errors"
+	"net"
 	"os"
 	"strconv"
 	"sync"
@@ -38,6 +40,8 @@ type ConfigService struct {
 	EndpointService
 }
 
+const fastLiseckKernelListener = "127.0.0.1:19094"
+
 // SingBoxConfig is the shape GetConfig decodes the stored base config into
 // before filling in the objects held in the database. Every top-level sing-box
 // key has to be listed here: anything missing is silently dropped on the way
@@ -70,6 +74,10 @@ func NewConfigService(core *core.Core) *ConfigService {
 }
 
 func (s *ConfigService) GetConfig(data string) (*[]byte, error) {
+	return s.getConfig(data, os.Getenv("SUI_FAST_LISECK_KERNEL_ROUTING") == "1")
+}
+
+func (s *ConfigService) getConfig(data string, kernelRouting bool) (*[]byte, error) {
 	var err error
 	if len(data) == 0 {
 		data, err = s.SettingService.GetConfig()
@@ -87,7 +95,7 @@ func (s *ConfigService) GetConfig(data string) (*[]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if os.Getenv("SUI_FAST_LISECK_KERNEL_ROUTING") == "1" {
+	if kernelRouting {
 		singboxConfig.Inbounds = append(singboxConfig.Inbounds, json.RawMessage(
 			`{"type":"tproxy","tag":"fast-liseck-kernel-routing","listen":"127.0.0.1","listen_port":19094}`,
 		))
@@ -256,11 +264,7 @@ func (s *ConfigService) startCoreLocked(bypassCooldown bool) error {
 	}
 
 	logger.Info("starting core")
-	rawConfig, err := s.GetConfig("")
-	if err != nil {
-		return err
-	}
-	if err = corePtr.Start(*rawConfig); err != nil {
+	if err := s.startCoreWithConfig(""); err != nil {
 		failMu.Lock()
 		lastStartFailTime = time.Now()
 		failMu.Unlock()
@@ -273,6 +277,29 @@ func (s *ConfigService) startCoreLocked(bypassCooldown bool) error {
 	failMu.Unlock()
 	logger.Info("sing-box started")
 	return nil
+}
+
+func (s *ConfigService) startCoreWithConfig(data string) error {
+	rawConfig, err := s.GetConfig(data)
+	if err != nil {
+		return err
+	}
+	err = corePtr.Start(*rawConfig)
+	if os.Getenv("SUI_FAST_LISECK_KERNEL_ROUTING") != "1" || !fastLiseckKernelListenFailed(err) {
+		return err
+	}
+	logger.Warning("Fast Liseck kernel listener unavailable; using built-in WireGuard:", err)
+	rawConfig, err = s.getConfig(data, false)
+	if err != nil {
+		return err
+	}
+	return corePtr.Start(*rawConfig)
+}
+
+func fastLiseckKernelListenFailed(err error) bool {
+	var opErr *net.OpError
+	return errors.As(err, &opErr) && opErr.Op == "listen" && opErr.Addr != nil &&
+		opErr.Addr.String() == fastLiseckKernelListener
 }
 
 // coolingDown reports whether a start failed recently enough that the watchdog
@@ -317,12 +344,7 @@ func (s *ConfigService) restartCoreWithConfig(config json.RawMessage) error {
 			return err
 		}
 	}
-	rawConfig, err := s.GetConfig(string(config))
-	if err != nil {
-		logger.Error("restart sing-box err (get config):", err.Error())
-		return err
-	}
-	if err := corePtr.Start(*rawConfig); err != nil {
+	if err := s.startCoreWithConfig(string(config)); err != nil {
 		logger.Error("restart sing-box err (start):", err.Error())
 		return err
 	}

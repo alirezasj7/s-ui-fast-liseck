@@ -2,7 +2,9 @@ package service
 
 import (
 	"encoding/json"
+	"net"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -87,5 +89,33 @@ func TestFastLiseckKernelChoiceSurvivesOlderPanelEdits(t *testing.T) {
 	}
 	if options.KernelRouting == nil || !*options.KernelRouting {
 		t.Fatal("an edit without the kernel routing setting cleared the stored choice")
+	}
+}
+
+func TestFastLiseckCoreStartsWhenKernelListenerCannotBind(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux transparent sockets")
+	}
+	t.Setenv("SUI_FAST_LISECK_KERNEL_ROUTING", "1")
+	listener, err := net.Listen("tcp4", fastLiseckKernelListener)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	if err := database.InitDB(filepath.Join(t.TempDir(), "panel.db")); err != nil {
+		t.Fatal(err)
+	}
+	previous := corePtr
+	c := core.NewCore()
+	s := NewConfigService(c)
+	t.Cleanup(func() {
+		c.Stop()
+		corePtr = previous
+	})
+	if err := s.startCoreWithConfig(""); err != nil {
+		t.Fatal(err)
+	}
+	if !c.IsRunning() {
+		t.Fatal("core did not start without the optional kernel listener")
 	}
 }

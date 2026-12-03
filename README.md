@@ -22,7 +22,7 @@ New Fast Liseck inbounds start with the built-in WireGuard listener. Select WARP
 
 ## Linux kernel gateway
 
-Use the one-line installer above on an existing installation to set up the gateway. The panel updater refreshes gateway files when it is already installed. An OpenRC installation uses the built-in WireGuard listener. Set `SUI_KERNEL_GATEWAY=0` before the installer command to skip gateway provisioning.
+Use the one-line installer above on an existing installation to set up the gateway. The panel updater refreshes gateway files when it is already installed. The core starts with built-in WireGuard if its kernel routing listener cannot bind. An OpenRC installation uses the built-in WireGuard listener. Set `SUI_KERNEL_GATEWAY=0` before the installer command to skip gateway provisioning.
 
 On a systemd server with Linux WireGuard, `wireguard-tools`, `nftables`, and Python 3, a manual gateway can also target a specific inbound. From this checkout run as root:
 
