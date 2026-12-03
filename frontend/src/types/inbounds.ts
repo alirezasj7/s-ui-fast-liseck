@@ -64,6 +64,7 @@ interface InboundBasics extends Listen {
   // The outbound block a client link is built from, shaped by protocol.
   out_json?: Record<string, unknown>
   public_host?: string
+  redundant_send?: boolean
 }
 
 interface ShadowTLSHandShake extends Dial {

@@ -1,5 +1,5 @@
 export default {
-  fastLiseck: { publicHost: 'Public IP or hostname', udpPort: 'UDP port', download: 'Download Fast Liseck profile' },
+  fastLiseck: { publicHost: 'Public IP or hostname', udpPort: 'UDP port', download: 'Download Fast Liseck profile', redundantSend: 'Send a second copy of each compact packet on lossy links' },
   success: "success",
   failed: "failed",
   enable: "Enable",

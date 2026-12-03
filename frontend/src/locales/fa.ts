@@ -1,5 +1,5 @@
 export default {
-  fastLiseck: { publicHost: 'آدرس عمومی سرور', udpPort: 'پورت UDP', download: 'دانلود کانفیگ Fast Liseck' },
+  fastLiseck: { publicHost: 'آدرس عمومی سرور', udpPort: 'پورت UDP', download: 'دانلود کانفیگ Fast Liseck', redundantSend: 'ارسال دوبارهٔ بسته‌های کوتاه برای مسیر پُرافت' },
   success: "موفق",
   failed: "خطا",
   enable: "فعال",

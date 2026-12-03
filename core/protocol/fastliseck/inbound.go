@@ -68,7 +68,7 @@ func (h *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		stack.Close()
 		return err
 	}
-	d := device.NewDevice(h.ctx, stack, &framedBind{}, &device.Logger{
+	d := device.NewDevice(h.ctx, stack, &framedBind{redundantSend: h.options.RedundantSend}, &device.Logger{
 		Verbosef: func(format string, args ...any) { h.logger.Debug(fmt.Sprintf(format, args...)) },
 		Errorf:   func(format string, args ...any) { h.logger.Error(fmt.Sprintf(format, args...)) },
 	}, 0)

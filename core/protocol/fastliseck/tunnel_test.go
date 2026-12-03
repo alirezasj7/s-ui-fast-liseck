@@ -71,7 +71,7 @@ func testTunnelCarriesTCP(t *testing.T, wireSize int) {
 		service.NewRegistry(), certificate.NewRegistry())
 	cfg := fmt.Appendf(nil, `{
 	  "log":{"disabled":true},
-	  "inbounds":[{"type":"fast-liseck","tag":"vpn","listen_port":%d,"private_key":%q,"users":[{"name":"test-user","public_key":%q,"address":%q}]}],
+	  "inbounds":[{"type":"fast-liseck","tag":"vpn","listen_port":%d,"private_key":%q,"redundant_send":true,"users":[{"name":"test-user","public_key":%q,"address":%q}]}],
 	  "outbounds":[{"type":"direct","tag":"direct"}],
 	  "route":{"rules":[{"inbound":"vpn","auth_user":"test-user","action":"route","outbound":"direct","override_address":"127.0.0.1","override_port":%d}]}
 	}`, port, opts.PrivateKey, peer.PublicKey, peer.Address.String(), origin.Listener.Addr().(*net.TCPAddr).Port)

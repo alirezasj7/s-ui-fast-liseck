@@ -17,10 +17,11 @@ const Type = "fast-liseck"
 const MTU = 1280
 
 type Options struct {
-	Port       uint16 `json:"listen_port"`
-	PublicHost string `json:"public_host,omitempty"`
-	PrivateKey string `json:"private_key"`
-	Users      []Peer `json:"users,omitempty"`
+	Port          uint16 `json:"listen_port"`
+	PublicHost    string `json:"public_host,omitempty"`
+	RedundantSend bool   `json:"redundant_send,omitempty"`
+	PrivateKey    string `json:"private_key"`
+	Users         []Peer `json:"users,omitempty"`
 }
 
 type Peer struct {

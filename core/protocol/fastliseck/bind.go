@@ -20,6 +20,7 @@ type framedBind struct {
 	mu               sync.Mutex
 	socket           *net.UDPConn
 	defaultFrameSize int
+	redundantSend    bool
 }
 
 var _ conn.Bind = (*framedBind)(nil)
@@ -94,6 +95,11 @@ func (b *framedBind) Send(buffers [][]byte, endpoint conn.Endpoint, offset int) 
 		clear(frame[headerSize+len(payload):])
 		if _, err := socket.WriteToUDPAddrPort(frame, peer.AddrPort); err != nil {
 			return err
+		}
+		// In compact mode both copies fit within the path MTU. WireGuard
+		// accepts the first authenticated copy and discards duplicates.
+		if b.redundantSend && peer.frameSize == compactFrameSize {
+			_, _ = socket.WriteToUDPAddrPort(frame, peer.AddrPort)
 		}
 	}
 	return nil

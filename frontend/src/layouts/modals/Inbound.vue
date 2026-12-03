@@ -100,6 +100,13 @@
                     :label="$t('fastLiseck.udpPort')"
                   />
                 </v-col>
+                <v-col cols="12">
+                  <v-switch
+                    v-model="inbound.redundant_send"
+                    :label="$t('fastLiseck.redundantSend')"
+                    hide-details
+                  />
+                </v-col>
               </v-row>
               <Direct
                 v-if="inbound.type == inTypes.Direct"
