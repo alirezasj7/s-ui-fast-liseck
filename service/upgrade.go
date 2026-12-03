@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	releaseDownloadURL = "https://github.com/alireza0/s-ui/releases/download/"
+	releaseDownloadURL = "https://github.com/alirezasj7/s-ui-fast-liseck/releases/download/"
 	// The unit install.sh writes. Upgrading in place only makes sense for the
 	// installation that unit runs; anything else was set up by hand.
 	systemdUnit = "s-ui.service"
@@ -175,7 +175,7 @@ func (s *UpdateService) upgradeTo(tag string) error {
 		return common.NewError("unable to extract ", archiveName, ": ", err)
 	}
 	newBin := filepath.Join(stage, "sui")
-	if err := checkBinary(newBin, strings.TrimPrefix(tag, "v")); err != nil {
+	if err := checkBinary(newBin, strings.TrimPrefix(tag, "fast-liseck-v")); err != nil {
 		return err
 	}
 

@@ -2,6 +2,7 @@ package core
 
 import (
 	suiAnytls "github.com/alireza0/s-ui/core/protocol/anytls"
+	"github.com/alireza0/s-ui/core/protocol/fastliseck"
 	suiHysteria "github.com/alireza0/s-ui/core/protocol/hysteria"
 	suiHysteria2 "github.com/alireza0/s-ui/core/protocol/hysteria2"
 	suiShadowsocks "github.com/alireza0/s-ui/core/protocol/shadowsocks"
@@ -31,6 +32,10 @@ func (c *Core) UpdateInboundUsers(config []byte) (bool, error) {
 		return false, nil
 	}
 	switch options := inboundConfig.Options.(type) {
+	case *fastliseck.Options:
+		if in, ok := inb.(*fastliseck.Inbound); ok {
+			return true, in.UpdateUsers(options.Users)
+		}
 	case *option.VLESSInboundOptions:
 		if in, ok := inb.(*suiVless.Inbound); ok {
 			return true, in.UpdateUsers(options.Users)

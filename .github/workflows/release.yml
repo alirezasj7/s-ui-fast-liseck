@@ -1,14 +1,6 @@
 name: Release S-UI
 
-on:
-  workflow_dispatch:
-  release:
-    types: [published]
-  push:
-    branches:
-      - main
-    tags:
-      - "*"
+on: workflow_dispatch
 
 permissions:
   contents: read

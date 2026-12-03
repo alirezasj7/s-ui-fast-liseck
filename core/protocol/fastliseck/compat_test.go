@@ -1,0 +1,108 @@
+package fastliseck
+
+import (
+	"bytes"
+	"crypto/ecdh"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/binary"
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sagernet/wireguard-go/conn"
+)
+
+func TestFastLiseckProfileIdentity(t *testing.T) {
+	server, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opt := Options{PrivateKey: base64.StdEncoding.EncodeToString(server.Bytes()), Port: 9091, PublicHost: "vpn.example.com"}
+	p1, err := opt.Peer(1, "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2, err := opt.Peer(2, "two")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p1.PublicKey == p2.PublicKey || p1.Address == p2.Address {
+		t.Fatal("duplicate peer identity")
+	}
+	conf, err := opt.Profile(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(conf), "Address = "+p1.Address.String()+"/32") ||
+		!strings.Contains(string(conf), "Endpoint = vpn.example.com:9091") ||
+		bytes.Contains(conf, []byte(opt.PrivateKey)) {
+		t.Fatal("unexpected profile contents")
+	}
+	for line := range strings.SplitSeq(string(conf), "\n") {
+		value, ok := strings.CutPrefix(line, "PrivateKey = ")
+		if !ok {
+			continue
+		}
+		raw, err := ParseKey(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		client, err := ecdh.X25519().NewPrivateKey(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if base64.StdEncoding.EncodeToString(client.PublicKey().Bytes()) != p1.PublicKey {
+			t.Fatal("exported client key does not match the live peer")
+		}
+		return
+	}
+	t.Fatal("missing client private key")
+}
+
+func TestFastLiseckDatagramCompatibility(t *testing.T) {
+	bind := &framedBind{conn.NewStdNetBind(nil)}
+	receivers, port, err := bind.Open(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { bind.Close() })
+	socket, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: int(port)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer socket.Close()
+	if err = socket.SetDeadline(time.Now().Add(4 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte{1, 0, 0, 0, 42, 17}
+	frame := make([]byte, frameSize)
+	binary.BigEndian.PutUint16(frame[3:5], uint16(len(raw)))
+	copy(frame[6:], raw)
+	packets := make([][]byte, bind.BatchSize())
+	for i := range packets {
+		packets[i] = make([]byte, 2048)
+	}
+	sizes, endpoints := make([]int, len(packets)), make([]conn.Endpoint, len(packets))
+	ipv4 := receivers[0]
+	if _, err := socket.Write(raw); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := ipv4(packets, sizes, endpoints); err != nil || n != 1 || sizes[0] != 0 {
+		t.Fatalf("unframed datagram accepted: n=%d size=%d err=%v", n, sizes[0], err)
+	}
+	if _, err := socket.Write(frame); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := ipv4(packets, sizes, endpoints); err != nil || n != 1 || !bytes.Equal(packets[0][:sizes[0]], raw) {
+		t.Fatalf("frame was not decoded: n=%d size=%d err=%v", n, sizes[0], err)
+	}
+	if err := bind.Send([][]byte{raw}, endpoints[0], 0); err != nil {
+		t.Fatal(err)
+	}
+	reply := make([]byte, 2048)
+	if n, err := socket.Read(reply); err != nil || !bytes.Equal(frame, reply[:n]) {
+		t.Fatalf("incompatible frame: n=%d err=%v", n, err)
+	}
+}

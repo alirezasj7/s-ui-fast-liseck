@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/alireza0/s-ui/core/protocol/fastliseck"
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/logger"
@@ -112,6 +113,23 @@ func (s *InboundService) Save(tx *gorm.DB, act string, data json.RawMessage, ini
 		err = inbound.UnmarshalJSON(data)
 		if err != nil {
 			return err
+		}
+		if !supportedInbound(inbound.Type) {
+			return fmt.Errorf("unsupported inbound: %s", inbound.Type)
+		}
+		if inbound.Type == fastliseck.Type {
+			if err = prepareFastLiseck(tx, &inbound, hostname); err != nil {
+				return err
+			}
+		}
+		if inbound.Type == "snell" {
+			var options struct{ Version int }
+			if err = json.Unmarshal(inbound.Options, &options); err != nil {
+				return err
+			}
+			if options.Version != 6 {
+				return fmt.Errorf("this panel supports Snell 6 inbounds")
+			}
 		}
 		if inbound.TlsId > 0 {
 			err = tx.Model(model.Tls{}).Where("id = ?", inbound.TlsId).Find(&inbound.Tls).Error
@@ -248,6 +266,9 @@ func (s *InboundService) GetAllConfig(db *gorm.DB) ([]json.RawMessage, error) {
 		return nil, err
 	}
 	for _, inbound := range inbounds {
+		if !supportedInbound(inbound.Type) {
+			continue
+		}
 		inboundJson, err := inbound.MarshalJSON()
 		if err != nil {
 			return nil, err
@@ -261,15 +282,26 @@ func (s *InboundService) GetAllConfig(db *gorm.DB) ([]json.RawMessage, error) {
 	return inboundsJson, nil
 }
 
+func supportedInbound(kind string) bool {
+	switch kind {
+	case fastliseck.Type, "hysteria", "hysteria2", "anytls", "snell":
+		return true
+	}
+	return false
+}
+
 func (s *InboundService) hasUser(inboundType string) bool {
 	switch inboundType {
-	case "mixed", "socks", "http", "shadowsocks", "vmess", "trojan", "naive", "hysteria", "shadowtls", "tuic", "hysteria2", "vless", "anytls", "snell":
+	case fastliseck.Type, "mixed", "socks", "http", "shadowsocks", "vmess", "trojan", "naive", "hysteria", "shadowtls", "tuic", "hysteria2", "vless", "anytls", "snell":
 		return true
 	}
 	return false
 }
 
 func (s *InboundService) fetchUsers(db *gorm.DB, inboundType string, condition string, args []any, inbound map[string]interface{}) ([]json.RawMessage, error) {
+	if inboundType == fastliseck.Type {
+		return fastLiseckUsers(db, condition, args, inbound)
+	}
 	if inboundType == "shadowtls" {
 		version, _ := inbound["version"].(float64)
 		if int(version) < 3 {
@@ -401,6 +433,9 @@ func (s *InboundService) UpdateInboundsUsers(tx *gorm.DB, ids []uint) error {
 		return err
 	}
 	for _, inbound := range inbounds {
+		if !supportedInbound(inbound.Type) {
+			continue
+		}
 		inboundConfig, err := inbound.MarshalJSON()
 		if err != nil {
 			return err

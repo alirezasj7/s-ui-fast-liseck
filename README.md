@@ -1,3 +1,33 @@
+# S-UI Fast Liseck
+
+A streamlined Linux fork of [S-UI](https://github.com/alireza0/s-ui) with Fast Liseck WireGuard, Hysteria 1/2, AnyTLS and Snell 6 inbounds. The regular S-UI TLS, routes, subscriptions and administration remain available.
+
+## Install on Linux
+
+On a fresh **amd64 or arm64** server, run as root:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/alirezasj7/s-ui-fast-liseck/main/install.sh)
+```
+
+The installer verifies the release archive, starts the service and prints the panel address and a random first-login password. The panel defaults to port 2095 and the /app/ path. Use HTTPS for panel access and for downloading client profiles.
+
+## Add a Fast Liseck user
+
+1. Open **Inbounds → Add → Fast Liseck (WireGuard)**. Enter the server public IP or hostname and the UDP port (9091 by default). Allow that UDP port through the server and hosting firewall. Use a DNS-only record when a web proxy/CDN cannot forward UDP.
+2. Open **Clients**, add or edit a client and select the Fast Liseck inbound. The download icon on that client provides a private `.conf` file for Throne Lite. Clients can also use the other supported inbounds.
+3. Disable the client or unassign the inbound to revoke the peer. Keep the panel database backed up. Its WireGuard keys are needed to preserve previously downloaded profiles.
+
+The Fast Liseck UDP listener handles the 1510-byte framing directly inside S-UI. It uses a userspace WireGuard stack, so it needs neither a separate gateway nor a kernel WireGuard interface. Existing profiles only remain valid for the server and keys that issued them. This panel generates new profiles for its own peers.
+
+## Existing S-UI installations
+
+A clean install is the default. If replacing an existing S-UI install, back up its database and config first and remove dependencies on unsupported inbounds from routing rules and client assignments. Then rerun the installer with `SUI_MIGRATE_EXISTING=1`. The fork leaves unsupported records in the database, and their listeners do not start. Do not reuse a UDP port already occupied by an existing Fast Liseck gateway or another service.
+
+## Upstream
+
+The sections below describe the upstream project and its wider protocol and platform support. For this fork use the installer above.
+
 # S-UI
 **An Advanced Web Panel • Built on SagerNet/Sing-Box**
 

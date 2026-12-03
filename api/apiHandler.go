@@ -1,6 +1,8 @@
 package api
 
 import (
+	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/alireza0/s-ui/util/common"
@@ -79,6 +81,21 @@ func (a *APIHandler) getHandler(c *gin.Context) {
 	switch action {
 	case "logout":
 		a.ApiService.Logout(c)
+	case "fast-liseck":
+		c.Header("Cache-Control", "no-store")
+		client, clientErr := strconv.ParseUint(c.Query("client"), 10, 32)
+		inbound, inboundErr := strconv.ParseUint(c.Query("inbound"), 10, 32)
+		if clientErr != nil || inboundErr != nil || client == 0 || inbound == 0 {
+			c.String(http.StatusBadRequest, "invalid client or inbound")
+			return
+		}
+		profile, err := a.InboundService.FastLiseckProfile(uint(client), uint(inbound))
+		if err != nil {
+			c.String(http.StatusNotFound, "Fast Liseck profile unavailable")
+			return
+		}
+		c.Header("Content-Disposition", "attachment; filename=Fast-Liseck-"+strconv.FormatUint(client, 10)+"-"+strconv.FormatUint(inbound, 10)+".conf")
+		c.Data(http.StatusOK, "application/octet-stream", profile)
 	case "load":
 		a.ApiService.LoadData(c)
 	case "inbounds", "outbounds", "endpoints", "services", "tls", "clients", "config":

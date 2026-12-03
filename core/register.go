@@ -2,14 +2,11 @@ package core
 
 import (
 	suiAnytls "github.com/alireza0/s-ui/core/protocol/anytls"
+	"github.com/alireza0/s-ui/core/protocol/fastliseck"
 	suiHysteria "github.com/alireza0/s-ui/core/protocol/hysteria"
 	suiHysteria2 "github.com/alireza0/s-ui/core/protocol/hysteria2"
-	suiShadowsocks "github.com/alireza0/s-ui/core/protocol/shadowsocks"
+
 	suiSnell "github.com/alireza0/s-ui/core/protocol/snell"
-	suiTrojan "github.com/alireza0/s-ui/core/protocol/trojan"
-	suiTuic "github.com/alireza0/s-ui/core/protocol/tuic"
-	suiVless "github.com/alireza0/s-ui/core/protocol/vless"
-	suiVmess "github.com/alireza0/s-ui/core/protocol/vmess"
 
 	sbCertificate "github.com/sagernet/sing-box/adapter/certificate"
 	"github.com/sagernet/sing-box/adapter/endpoint"
@@ -32,10 +29,6 @@ import (
 	"github.com/sagernet/sing-box/protocol/http"
 	"github.com/sagernet/sing-box/protocol/hysteria"
 	"github.com/sagernet/sing-box/protocol/hysteria2"
-	"github.com/sagernet/sing-box/protocol/mixed"
-	"github.com/sagernet/sing-box/protocol/naive"
-	_ "github.com/sagernet/sing-box/protocol/naive/quic"
-	"github.com/sagernet/sing-box/protocol/redirect"
 	"github.com/sagernet/sing-box/protocol/shadowsocks"
 	"github.com/sagernet/sing-box/protocol/shadowtls"
 	"github.com/sagernet/sing-box/protocol/snell"
@@ -44,7 +37,6 @@ import (
 	"github.com/sagernet/sing-box/protocol/tor"
 	"github.com/sagernet/sing-box/protocol/trojan"
 	"github.com/sagernet/sing-box/protocol/tuic"
-	"github.com/sagernet/sing-box/protocol/tun"
 	"github.com/sagernet/sing-box/protocol/vless"
 	"github.com/sagernet/sing-box/protocol/vmess"
 	"github.com/sagernet/sing-box/protocol/wireguard"
@@ -54,35 +46,16 @@ import (
 	originca "github.com/sagernet/sing-box/service/origin_ca"
 	"github.com/sagernet/sing-box/service/resolved"
 	"github.com/sagernet/sing-box/service/ssmapi"
-	_ "github.com/sagernet/sing-box/transport/v2rayquic"
 )
 
 func InboundRegistry() *inbound.Registry {
 	registry := inbound.NewRegistry()
 
-	tun.RegisterInbound(registry)
-	redirect.RegisterRedirect(registry)
-	redirect.RegisterTProxy(registry)
-	direct.RegisterInbound(registry)
-
-	socks.RegisterInbound(registry)
-	http.RegisterInbound(registry)
-	mixed.RegisterInbound(registry)
-
-	suiShadowsocks.RegisterInbound(registry)
+	fastliseck.RegisterInbound(registry)
 	suiSnell.RegisterInbound(registry)
-	suiVmess.RegisterInbound(registry)
-	suiTrojan.RegisterInbound(registry)
-	naive.RegisterInbound(registry)
-	shadowtls.RegisterInbound(registry)
-	suiVless.RegisterInbound(registry)
 	suiAnytls.RegisterInbound(registry)
-
 	suiHysteria.RegisterInbound(registry)
-	suiTuic.RegisterInbound(registry)
 	suiHysteria2.RegisterInbound(registry)
-
-	registerCloudflaredInbound(registry)
 
 	return registry
 }

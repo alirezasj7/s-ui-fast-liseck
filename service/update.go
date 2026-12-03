@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	latestReleaseURL = "https://api.github.com/repos/alireza0/s-ui/releases/latest"
+	latestReleaseURL = "https://api.github.com/repos/alirezasj7/s-ui-fast-liseck/releases/latest"
 	// GitHub allows 60 unauthenticated calls an hour per IP, shared with
 	// whatever else runs on the host; a release check needs nowhere near that.
 	updateCheckTTL = 6 * time.Hour
@@ -67,7 +67,7 @@ func (s *UpdateService) CheckUpdate() UpdateInfo {
 		logger.Warning("unable to check for a new release:", err)
 		updateCache.ttl = updateRetryTTL
 	} else {
-		info.Latest = strings.TrimPrefix(tag, "v")
+		info.Latest = strings.TrimPrefix(tag, "fast-liseck-v")
 		info.URL = url
 		info.tag = tag
 		info.HasUpdate = isNewerVersion(info.Latest, current)

@@ -104,6 +104,9 @@ func (i Inbound) MarshalFull() (*map[string]interface{}, error) {
 		}
 
 		for k, v := range restFields {
+			if i.Type == "fast-liseck" && k == "private_key" {
+				continue
+			}
 			combined[k] = v
 		}
 	}

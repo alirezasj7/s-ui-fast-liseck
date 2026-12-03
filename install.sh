@@ -394,8 +394,20 @@ EOF
 }
 
 config_after_install() {
+    local fresh=0
+    [[ -f /usr/local/s-ui/db/s-ui.db ]] || fresh=1
     echo -e "${yellow}$(t migrating)${plain}"
-    /usr/local/s-ui/sui migrate
+    /usr/local/s-ui/sui migrate || return 1
+
+    if [[ "${SUI_INTERACTIVE:-0}" != 1 ]]; then
+        if [[ "$fresh" == 1 ]]; then
+            local password
+            password=$(head -c 24 /dev/urandom | base64) || return 1
+            /usr/local/s-ui/sui admin -username admin -password "$password" || return 1
+            printf 'Panel username: admin\nPanel password: %s\n' "$password"
+        fi
+        return 0
+    fi
 
     echo -e "${yellow}$(t finished_modify)${plain}"
     read -r -p "$(t ask_modify)" config_confirm
@@ -448,7 +460,7 @@ config_after_install() {
         fi
     else
         echo -e "${red}$(t cancelled)${plain}"
-        if [[ ! -f "/usr/local/s-ui/db/s-ui.db" ]]; then
+        if [[ "$fresh" == 1 ]]; then
             local usernameTemp=$(head -c 6 /dev/urandom | base64)
             local passwordTemp=$(head -c 18 /dev/urandom | base64)
             echo -e "$(t fresh_random)"
@@ -551,8 +563,18 @@ install_s-ui() {
     local archive="$workdir/s-ui-linux-$(arch).tar.gz"
     local sums="$workdir/SHA256SUMS"
 
+    case "$(arch)" in
+        amd64|arm64) ;;
+        *) echo "Fast Liseck builds are available for Linux amd64 and arm64." >&2; exit 1 ;;
+    esac
+    if [[ -d /usr/local/s-ui && ! -f /usr/local/s-ui/.fast-liseck ]] &&
+       [[ "${SUI_MIGRATE_EXISTING:-0}" != 1 ]]; then
+        echo "Existing s-ui detected. Back up the database and review the migration instructions before replacing it." >&2
+        exit 1
+    fi
+
     if [ $# == 0 ]; then
-        last_version=$(curl -Ls "https://api.github.com/repos/alireza0/s-ui/releases/latest" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
+        last_version=$(curl -Ls "https://api.github.com/repos/alirezasj7/s-ui-fast-liseck/releases/latest" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
         if [[ ! -n "$last_version" ]]; then
             echo -e "${red}$(t fetch_fail)${plain}"
             exit 1
@@ -566,7 +588,7 @@ install_s-ui() {
     # No --no-check-certificate. It was on every download here, which turns the
     # whole install into an unauthenticated fetch: anyone able to intercept it
     # chooses the binary that then runs as root.
-    local base="https://github.com/alireza0/s-ui/releases/download/${last_version}"
+    local base="https://github.com/alirezasj7/s-ui-fast-liseck/releases/download/${last_version}"
     if ! fetch "${base}/s-ui-linux-$(arch).tar.gz" "$archive"; then
         if [ $# == 0 ]; then
             echo -e "${red}$(t download_fail)${plain}"
@@ -578,7 +600,7 @@ install_s-ui() {
     fetch_sums "${base}/SHA256SUMS" "$sums"
     case $? in
     0) verify_checksum "$archive" "$sums" || exit 1 ;;
-    2) echo -e "${yellow}$(t no_checksums)${plain}" ;; # older releases have none
+    2) echo -e "${red}$(t sums_fetch_fail)${plain}"; exit 1 ;;
     *)
         echo -e "${red}$(t sums_fetch_fail)${plain}"
         exit 1
@@ -619,15 +641,16 @@ install_s-ui() {
     fi
     rm -rf s-ui
 
-    config_after_install
-    prepare_services
+    config_after_install || exit 1
+    touch /usr/local/s-ui/.fast-liseck
+    if [[ "${init_system}" == "systemd" ]]; then systemctl daemon-reload || exit 1; fi
 
     if [[ "${init_system}" == "openrc" ]]; then
         install_openrc_service
         rc-update add s-ui default
-        rc-service s-ui restart
+        rc-service s-ui restart || exit 1
     else
-        systemctl enable s-ui --now
+        systemctl enable s-ui --now || exit 1
     fi
 
     printf "${green}s-ui v${last_version}${plain} $(t install_finished)\n"

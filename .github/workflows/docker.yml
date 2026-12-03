@@ -1,17 +1,13 @@
 name: Docker Image CI
-on:
-  push:
-    tags:
-      - "*"
-  workflow_dispatch:
+on: workflow_dispatch
 
-# The workflow pushes images; nothing here writes to the repository.
 permissions:
   contents: read
   packages: write
 
 jobs:
   frontend-build:
+    if: github.repository == 'alireza0/s-ui'
     runs-on: ubuntu-26.04
     steps:
       - name: Checkout repository
