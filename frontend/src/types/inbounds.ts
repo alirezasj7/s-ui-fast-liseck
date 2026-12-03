@@ -64,6 +64,7 @@ interface InboundBasics extends Listen {
   // The outbound block a client link is built from, shaped by protocol.
   out_json?: Record<string, unknown>
   public_host?: string
+  public_port?: number
   redundant_send?: boolean
   kernel_routing?: boolean
 }

@@ -1,5 +1,5 @@
 export default {
-  fastLiseck: { publicHost: 'Public IP or hostname', udpPort: 'UDP port', download: 'Download Fast Liseck profile', redundantSend: 'Send a second copy of each compact packet on lossy links', kernelRouting: 'Linux kernel WireGuard', kernelRoutingHint: 'Optional. The built-in listener also supports WARP. The installed gateway uses the first enabled inbound with this option.' },
+  fastLiseck: { publicHost: 'Public IP or hostname', udpPort: 'Local UDP listen port', publicPort: 'Public UDP port', publicPortHint: 'Set this if your provider forwards a different UDP port. Leave it blank to use the listen port.', download: 'Download Fast Liseck profile', redundantSend: 'Send a second copy of each compact packet on lossy links', kernelRouting: 'Linux kernel WireGuard', kernelRoutingHint: 'Optional. The built-in listener also supports WARP. The installed gateway uses the first enabled inbound with this option.' },
   success: "success",
   failed: "failed",
   enable: "Enable",

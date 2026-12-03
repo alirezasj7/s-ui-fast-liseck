@@ -23,7 +23,7 @@ func TestFastLiseckManagedClientProfile(t *testing.T) {
 	}
 	db := database.GetDB()
 	s := InboundService{}
-	if err := s.Save(db, "new", json.RawMessage(`{"tag":"fl","type":"fast-liseck","listen_port":9091,"public_host":"vpn.example.com"}`), "", "panel.example.com"); err != nil {
+	if err := s.Save(db, "new", json.RawMessage(`{"tag":"fl","type":"fast-liseck","listen_port":9091,"public_host":"vpn.example.com","public_port":3528}`), "", "panel.example.com"); err != nil {
 		t.Fatal(err)
 	}
 	var in model.Inbound
@@ -48,12 +48,16 @@ func TestFastLiseckManagedClientProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	profile, err := s.FastLiseckProfile(client.Id, in.Id)
-	if err != nil || !strings.Contains(string(profile), "vpn.example.com:9091") {
+	if err != nil || !strings.Contains(string(profile), "vpn.example.com:3528") {
 		t.Fatal("managed profile missing", err)
 	}
 	compiled, err := s.GetAllConfig(db)
 	if err != nil || len(compiled) != 1 || !strings.Contains(string(compiled[0]), "alice") {
 		t.Fatal("enabled client not configured as a peer", err)
+	}
+	var runtimeOptions fastliseck.Options
+	if err := json.Unmarshal(compiled[0], &runtimeOptions); err != nil || runtimeOptions.Port != 9091 {
+		t.Fatal("the exported port changed the local listener", err)
 	}
 	if err = db.Model(&client).Update("enable", false).Error; err != nil {
 		t.Fatal(err)

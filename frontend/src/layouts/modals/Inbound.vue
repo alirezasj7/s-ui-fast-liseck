@@ -85,7 +85,7 @@
                 :in-tags="inTags"
               />
               <v-row v-if="inbound.type === inTypes.FastLiseck">
-                <v-col cols="12" sm="8">
+                <v-col cols="12">
                   <v-text-field
                     v-model="inbound.public_host"
                     :label="$t('fastLiseck.publicHost')"
@@ -93,11 +93,21 @@
                     persistent-placeholder
                   />
                 </v-col>
-                <v-col cols="12" sm="4">
+                <v-col cols="12" sm="6">
                   <v-text-field
                     v-model.number="inbound.listen_port"
                     type="number" min="1" max="65535"
                     :label="$t('fastLiseck.udpPort')"
+                  />
+                </v-col>
+                <v-col cols="12" sm="6">
+                  <v-text-field
+                    :model-value="inbound.public_port"
+                    type="number" min="1" max="65535"
+                    :label="$t('fastLiseck.publicPort')"
+                    :hint="$t('fastLiseck.publicPortHint')"
+                    persistent-hint
+                    @update:model-value="inbound.public_port = $event === '' ? undefined : Number($event)"
                   />
                 </v-col>
                 <v-col cols="12">

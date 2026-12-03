@@ -14,7 +14,7 @@ The installer verifies the release archive, starts the service and prints the pa
 
 ## Add a Fast Liseck user
 
-1. Open **Inbounds → Add → Fast Liseck (WireGuard)**. Enter the server public IP or hostname and the UDP port (9091 by default). Allow that UDP port through the server and hosting firewall. Use a DNS-only record when a web proxy/CDN cannot forward UDP.
+1. Open **Inbounds → Add → Fast Liseck (WireGuard)**. Enter the public IP or hostname and the local UDP listen port (9091 by default). If your provider forwards a different external UDP port, enter it under **Public UDP port**. For a mapping of external 3528 to local 9091, the panel listens on 9091 and downloads advertise 3528. Allow UDP in the server and hosting firewall. Use a DNS-only record when a web proxy/CDN cannot forward UDP.
 2. Open **Clients**, add or edit a client and select the Fast Liseck inbound. The download icon on that client provides a private `.conf` file for Throne Lite. Clients can also use the other supported inbounds.
 3. Disable the client or unassign the inbound to revoke the peer. Keep the panel database backed up. Its WireGuard keys are needed to preserve previously downloaded profiles.
 

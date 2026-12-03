@@ -19,6 +19,7 @@ const MTU = 1280
 type Options struct {
 	Port          uint16 `json:"listen_port"`
 	PublicHost    string `json:"public_host,omitempty"`
+	PublicPort    uint16 `json:"public_port,omitempty"`
 	RedundantSend bool   `json:"redundant_send,omitempty"`
 	KernelRouting *bool  `json:"kernel_routing,omitempty"`
 	PrivateKey    string `json:"private_key"`
@@ -81,7 +82,11 @@ func (o Options) Profile(id uint) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	port := o.PublicPort
+	if port == 0 {
+		port = o.Port
+	}
 	return fmt.Appendf(nil, "# FastLiseckFrameSize = %d\n[Interface]\nPrivateKey = %s\nAddress = %s/32\nDNS = 1.1.1.1, 8.8.8.8\nMTU = %d\n\n[Peer]\nPublicKey = %s\nEndpoint = %s\nAllowedIPs = 0.0.0.0/0\nPersistentKeepalive = 25\n",
 		compactFrameSize, base64.StdEncoding.EncodeToString(key.Bytes()), address, MTU,
-		base64.StdEncoding.EncodeToString(serverKey.PublicKey().Bytes()), net.JoinHostPort(o.PublicHost, strconv.Itoa(int(o.Port)))), nil
+		base64.StdEncoding.EncodeToString(serverKey.PublicKey().Bytes()), net.JoinHostPort(o.PublicHost, strconv.Itoa(int(port)))), nil
 }
