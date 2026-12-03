@@ -369,6 +369,37 @@ install_base() {
     esac
 }
 
+install_kernel_dependencies() {
+    if command -v python3 >/dev/null && command -v wg >/dev/null &&
+       command -v nft >/dev/null && command -v ip >/dev/null && command -v sysctl >/dev/null; then
+        return 0
+    fi
+    case "$release" in
+        centos|almalinux|rocky|oracle) yum install -y -q python3 wireguard-tools nftables iproute procps-ng ;;
+        fedora|rhel) dnf install -y -q python3 wireguard-tools nftables iproute procps-ng ;;
+        arch|manjaro|parch) pacman -S --needed --noconfirm python wireguard-tools nftables iproute2 procps-ng ;;
+        opensuse-tumbleweed) zypper -q install -y python3 wireguard-tools nftables iproute2 procps ;;
+        *) apt-get install -y -q python3 wireguard-tools nftables iproute2 procps ;;
+    esac
+}
+
+configure_kernel_gateway() {
+    local scripts=/usr/local/s-ui/scripts
+    local unit=s-ui-fast-liseck-kernel
+    local env_file=/etc/default/$unit
+    install -d -m 755 /usr/local/lib/s-ui /etc/systemd/system/s-ui.service.d || return 1
+    install -m 644 "$scripts/kernel-fast-liseck.py" /usr/local/lib/s-ui/kernel-fast-liseck.py || return 1
+    install -m 644 "$scripts/$unit.service" "/etc/systemd/system/$unit.service" || return 1
+    # Keep manual gateway selections and relay exceptions during upgrades.
+    # Installer-managed gateways select their inbound from the panel.
+    if [[ ! -e "$env_file" ]]; then
+        (umask 077; printf 'FAST_LISECK_KERNEL_ARGS=--auto --panel-routing\n' >"$env_file") || return 1
+    elif ! grep -Eq '(^|[[:space:]])--panel-routing([[:space:]]|$)' "$env_file"; then
+        sed -i '/^FAST_LISECK_KERNEL_ARGS=/s/$/ --panel-routing/' "$env_file" || return 1
+    fi
+    printf '[Service]\nEnvironment=SUI_FAST_LISECK_KERNEL_ROUTING=1\n' > /etc/systemd/system/s-ui.service.d/fast-liseck-routing.conf
+}
+
 # Write an OpenRC service definition (Alpine and other OpenRC systems).
 install_openrc_service() {
     cat >/etc/init.d/s-ui <<'EOF'
@@ -619,8 +650,20 @@ install_s-ui() {
         echo -e "${red}$(t broken_bin)${plain}"
         exit 1
     fi
+    local start_kernel=0
+    if [[ "$init_system" == systemd && "${SUI_KERNEL_GATEWAY:-1}" != 0 &&
+          -f s-ui/scripts/kernel-fast-liseck.py && -f s-ui/scripts/s-ui-fast-liseck-kernel.service ]]; then
+        if install_kernel_dependencies; then
+            start_kernel=1
+        else
+            echo 'Kernel gateway dependencies unavailable. Fast Liseck will use the panel routing engine.' >&2
+        fi
+    fi
     if [[ -e /usr/local/s-ui/ ]]; then
         if [[ "${init_system}" == "systemd" ]]; then
+            if (( start_kernel )) && systemctl is-active --quiet s-ui-fast-liseck-kernel; then
+                systemctl stop s-ui-fast-liseck-kernel || exit 1
+            fi
             systemctl stop s-ui
         else
             rc-service s-ui stop 2>/dev/null
@@ -641,6 +684,7 @@ install_s-ui() {
     fi
     if [[ "${init_system}" == "systemd" ]]; then
         cp -f s-ui/*.service /etc/systemd/system/
+        if (( start_kernel )); then configure_kernel_gateway || exit 1; fi
     fi
     rm -rf s-ui
 
@@ -654,6 +698,9 @@ install_s-ui() {
         rc-service s-ui restart || exit 1
     else
         systemctl enable s-ui --now || exit 1
+        if (( start_kernel )); then
+            systemctl enable --now s-ui-fast-liseck-kernel || exit 1
+        fi
     fi
 
     printf "${green}s-ui v${last_version}${plain} $(t install_finished)\n"

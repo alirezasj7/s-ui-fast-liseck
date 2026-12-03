@@ -102,6 +102,15 @@
                 </v-col>
                 <v-col cols="12">
                   <v-switch
+                    :model-value="inbound.kernel_routing !== false"
+                    :label="$t('fastLiseck.kernelRouting')"
+                    :hint="$t('fastLiseck.kernelRoutingHint')"
+                    persistent-hint
+                    @update:model-value="inbound.kernel_routing = $event === true"
+                  />
+                </v-col>
+                <v-col cols="12">
+                  <v-switch
                     v-model="inbound.redundant_send"
                     :label="$t('fastLiseck.redundantSend')"
                     hide-details

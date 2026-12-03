@@ -30,6 +30,10 @@ POLICY_PRIORITY = 10994
 PANEL_PORT = 19094
 
 
+class InboundChanged(Exception):
+    """Release the listeners when the selected inbound changes."""
+
+
 def command(*args, data=None, check=True):
     return subprocess.run(args, input=data, text=True, capture_output=True, check=check, timeout=7).stdout
 
@@ -186,7 +190,7 @@ table inet {TABLE} {{
 """)
 
 
-def gateway(front, peers, public_port, redundant, state):
+def gateway(front, peers, public_port, redundant, state, selection):
     sessions = {}
     per_ip = Counter()
     with selectors.DefaultSelector() as selector:
@@ -205,6 +209,8 @@ def gateway(front, peers, public_port, redundant, state):
             while not state["stop"]:
                 now = time.monotonic()
                 if now >= next_sync:
+                    if selection() != (peers.inbound, public_port):
+                        raise InboundChanged()
                     redundant = peers.sync(public_port)
                     for address, (backend, stamp, _) in list(sessions.items()):
                         if now - stamp > 180:
@@ -252,10 +258,60 @@ def gateway(front, peers, public_port, redundant, state):
                 drop(address, backend)
 
 
+def selected_inbound(db, args):
+    if args.auto:
+        rows = db.execute("select id, options from inbounds where type='fast-liseck' and enable=1 order by id")
+    else:
+        rows = db.execute("select id, options from inbounds where id=? and type='fast-liseck' and enable=1", (args.inbound,))
+    for inbound, raw in rows:
+        options = json.loads(raw)
+        if args.auto and not options.get("kernel_routing", True):
+            continue
+        port = options.get("listen_port")
+        if isinstance(port, int) and 1 <= port <= 65535 and port not in (PORT, PANEL_PORT, args.gateway_port):
+            return inbound, port
+    return None
+
+
+def serve(args, db, inbound, port, state):
+    forward = command("sysctl", "-n", "net.ipv4.ip_forward").strip()
+    if args.panel_routing:
+        if command("ip", "-4", "rule", "show", "priority", str(POLICY_PRIORITY)).strip():
+            raise RuntimeError("The Fast Liseck policy rule priority is already in use")
+        if command("ip", "-4", "route", "show", "table", str(POLICY_TABLE), check=False).strip():
+            raise RuntimeError("The Fast Liseck policy routing table is already in use")
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as front:
+        front.bind((str(args.address), args.gateway_port))
+        front.setblocking(False)
+        command("ip", "link", "add", DEVICE, "type", "wireguard")
+        try:
+            STATE.write_text(forward + (" panel" if args.panel_routing else ""))
+            command("ip", "addr", "add", "10.64.0.1/10", "dev", DEVICE)
+            command("ip", "link", "set", DEVICE, "mtu", "1280", "up")
+            peers = Peers(db, inbound)
+            redundant = peers.sync(port)
+            if args.panel_routing:
+                command("ip", "-4", "route", "add", "local", "default", "dev", "lo", "table", str(POLICY_TABLE))
+                command("ip", "-4", "rule", "add", "priority", str(POLICY_PRIORITY),
+                        "fwmark", POLICY_MARK, "lookup", str(POLICY_TABLE))
+            setup_firewall(args, port, forward)
+            if forward == "0" and not args.panel_routing:
+                command("sysctl", "-qw", "net.ipv4.ip_forward=1")
+            print(f"Fast Liseck inbound {inbound} uses kernel WireGuard on UDP {port}", flush=True)
+            try:
+                gateway(front, peers, port, redundant, state, lambda: selected_inbound(db, args))
+            except InboundChanged:
+                pass
+            peers.account()
+        finally:
+            cleanup()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", default="/usr/local/s-ui/db/s-ui.db")
     parser.add_argument("--inbound", type=int)
+    parser.add_argument("--auto", action="store_true")
     parser.add_argument("--wan")
     parser.add_argument("--address", type=ipaddress.IPv4Address)
     parser.add_argument("--relay", type=ipaddress.IPv4Address)
@@ -266,44 +322,35 @@ def main():
     if args.cleanup:
         cleanup()
         return
-    if not args.inbound or not args.address or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", args.wan or ""):
-        parser.error("--inbound, --address and --wan are required")
-    db = sqlite3.connect(f"file:{args.db}?mode=rw", uri=True, timeout=3)
-    options, _, _ = profile(db, args.inbound)
-    port = options["listen_port"]
-    if not 1 <= port <= 65535 or not 1 <= args.gateway_port <= 65535 or len({port, PORT, args.gateway_port}) != 3:
-        parser.error("The public port, gateway port and WireGuard port must be different and valid")
-    forward = command("sysctl", "-n", "net.ipv4.ip_forward").strip()
-    if args.panel_routing:
-        if command("ip", "-4", "rule", "show", "priority", str(POLICY_PRIORITY)).strip():
-            raise RuntimeError("The Fast Liseck policy rule priority is already in use")
-        if command("ip", "-4", "route", "show", "table", str(POLICY_TABLE), check=False).strip():
-            raise RuntimeError("The Fast Liseck policy routing table is already in use")
+    if args.auto == bool(args.inbound):
+        parser.error("Specify --auto or --inbound")
+    if args.auto and (not args.address or not args.wan):
+        route = json.loads(command("ip", "-j", "-4", "route", "get", "1.1.1.1"))[0]
+        args.address = args.address or ipaddress.IPv4Address(route["prefsrc"])
+        args.wan = args.wan or route["dev"]
+    if not args.address or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", args.wan or ""):
+        parser.error("--address and --wan are required if they cannot be detected")
+    if not 1 <= args.gateway_port <= 65535 or args.gateway_port in (PORT, PANEL_PORT):
+        parser.error("Invalid internal gateway port")
     state = {"stop": False}
     signal.signal(signal.SIGTERM, lambda *_: state.update(stop=True))
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as front:
-        front.bind((str(args.address), args.gateway_port))
-        front.setblocking(False)
-        command("ip", "link", "add", DEVICE, "type", "wireguard")
-        try:
-            STATE.write_text(forward + (" panel" if args.panel_routing else ""))
-            command("ip", "addr", "add", "10.64.0.1/10", "dev", DEVICE)
-            command("ip", "link", "set", DEVICE, "mtu", "1280", "up")
-            peers = Peers(db, args.inbound)
-            redundant = peers.sync(port)
+    db = sqlite3.connect(f"file:{args.db}?mode=rw", uri=True, timeout=3)
+    try:
+        while not state["stop"]:
+            choice = selected_inbound(db, args)
+            if choice is None:
+                time.sleep(1)
+                continue
             if args.panel_routing:
-                command("ip", "-4", "route", "add", "local", "default", "dev", "lo", "table", str(POLICY_TABLE))
-                command("ip", "-4", "rule", "add", "priority", str(POLICY_PRIORITY),
-                        "fwmark", POLICY_MARK, "lookup", str(POLICY_TABLE))
-            setup_firewall(args, port, forward)
-            if forward == "0" and not args.panel_routing:
-                command("sysctl", "-qw", "net.ipv4.ip_forward=1")
-            print(f"Fast Liseck inbound {args.inbound} uses kernel WireGuard on UDP {port}", flush=True)
-            gateway(front, peers, port, redundant, state)
-            peers.account()
-        finally:
-            cleanup()
-            db.close()
+                try:
+                    with socket.create_connection(("127.0.0.1", PANEL_PORT), timeout=1):
+                        pass
+                except OSError:
+                    time.sleep(1)
+                    continue
+            serve(args, db, *choice, state)
+    finally:
+        db.close()
 
 
 if __name__ == "__main__":

@@ -46,6 +46,12 @@ jobs:
           go build -trimpath -tags "$tags" -ldflags "-s -w -checklinkname=0 -linkmode external -extldflags '-static'" -o s-ui/sui .
           s-ui/sui -v
           cp s-ui.service s-ui.sh s-ui/
+          mkdir s-ui/scripts
+          cp scripts/kernel-fast-liseck.py scripts/s-ui-fast-liseck-kernel.service scripts/install-kernel-fast-liseck.sh s-ui/scripts/
+          bash -n install.sh s-ui/scripts/install-kernel-fast-liseck.sh
+          python3 -B scripts/test_kernel_fast_liseck.py
+          python3 -m py_compile s-ui/scripts/kernel-fast-liseck.py
+          rm -rf s-ui/scripts/__pycache__
           tar -czf s-ui-linux-${{ matrix.arch }}.tar.gz s-ui
       - uses: actions/upload-artifact@v4
         with:

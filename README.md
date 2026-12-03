@@ -18,17 +18,19 @@ The installer verifies the release archive, starts the service and prints the pa
 2. Open **Clients**, add or edit a client and select the Fast Liseck inbound. The download icon on that client provides a private `.conf` file for Throne Lite. Clients can also use the other supported inbounds.
 3. Disable the client or unassign the inbound to revoke the peer. Keep the panel database backed up. Its WireGuard keys are needed to preserve previously downloaded profiles.
 
-The Fast Liseck UDP listener handles the 1510-byte framing directly inside S-UI. It uses a userspace WireGuard stack, so it needs neither a separate gateway nor a kernel WireGuard interface. Existing profiles only remain valid for the server and keys that issued them. This panel generates new profiles for its own peers.
+The installer sets up the Linux kernel gateway on systemd when its dependencies are available. In **Inbounds → Fast Liseck**, **Linux kernel WireGuard** is enabled by default. The gateway picks the first enabled inbound with that option. All other Fast Liseck inbounds use the built-in userspace WireGuard listener. Both paths support 1360-byte and legacy 1510-byte frames and follow the panel's outbound selection, including WARP when selected.
 
-## Optional Linux kernel gateway
+## Linux kernel gateway
 
-On a systemd server with Linux WireGuard, `wireguard-tools`, `nftables`, and Python 3, the same Fast Liseck framing can run in front of kernel WireGuard. From this checkout run as root:
+Use the one-line installer above on an existing installation to set up the gateway. The panel updater refreshes gateway files when it is already installed. An OpenRC installation uses the built-in WireGuard listener. Set `SUI_KERNEL_GATEWAY=0` before the installer command to skip gateway provisioning.
+
+On a systemd server with Linux WireGuard, `wireguard-tools`, `nftables`, and Python 3, a manual gateway can also target a specific inbound. From this checkout run as root:
 
 ```bash
-bash scripts/install-kernel-fast-liseck.sh INBOUND_ID PUBLIC_IPV4 WAN_INTERFACE
+bash scripts/install-kernel-fast-liseck.sh --panel-routing INBOUND_ID PUBLIC_IPV4 WAN_INTERFACE
 ```
 
-Set that inbound’s public host to the server IPv4 and download the profile from **Clients**. The kernel service follows creation, removal, and quota or expiry changes for that single enabled inbound and updates client traffic totals in the panel database. By default it uses Linux routing and NAT. Add `--panel-routing` before the inbound ID to send every kernel peer’s TCP and UDP traffic through the panel’s DNS and routes, including its selected WARP outbound. That mode uses an internal listener on 19094. Rules tied to an inbound tag can use the internal tag `fast-liseck-kernel-routing` for traffic from the gateway.
+Set the inbound’s public host to the server IP or hostname and download the profile from **Clients**. The kernel service follows peer creation, removal, quota and expiry changes, and updates client traffic totals in the panel database. With `--panel-routing`, including on automatic installations, TCP and UDP pass through the panel's DNS and routing. Rules tied to an inbound tag can use `fast-liseck-kernel-routing` for traffic from the gateway. The internal listener uses port 19094.
 
 The optional fourth positional argument leaves a relay IPv4 on the regular S-UI listener. The kernel gateway uses UDP ports 19092 and 51824 internally. Stop it with `systemctl stop s-ui-fast-liseck-kernel` to return the public port to regular S-UI routing.
 

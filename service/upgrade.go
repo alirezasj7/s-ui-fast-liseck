@@ -192,6 +192,21 @@ func (s *UpdateService) upgradeTo(tag string) error {
 	if err := replaceFile(filepath.Join(stage, systemdUnit), "/etc/systemd/system/"+systemdUnit, 0644); err != nil {
 		logger.Warning("update: unable to replace the systemd unit:", err)
 	}
+	for _, file := range []struct{ name, destination string }{
+		{"kernel-fast-liseck.py", "/usr/local/lib/s-ui/kernel-fast-liseck.py"},
+		{"s-ui-fast-liseck-kernel.service", "/etc/systemd/system/s-ui-fast-liseck-kernel.service"},
+	} {
+		source := filepath.Join(stage, file.name)
+		if _, err := os.Stat(source); err != nil {
+			continue
+		}
+		if _, err := os.Stat(file.destination); err != nil {
+			continue
+		}
+		if err := replaceFile(source, file.destination, 0644); err != nil {
+			logger.Warning("update: unable to replace ", file.destination, ": ", err)
+		}
+	}
 
 	return scheduleRestart(exe)
 }
@@ -249,8 +264,7 @@ func checksumFor(sums, name string) string {
 	return ""
 }
 
-// extractRelease takes the three files a release ships from its s-ui/
-// directory and ignores everything else, so no entry name can reach a path
+// extractRelease only extracts named release files, so no entry can reach a path
 // outside dst.
 func extractRelease(archive, dst string) error {
 	f, err := os.Open(archive)
@@ -280,7 +294,9 @@ func extractRelease(archive, dst string) error {
 		}
 		dir, name := path.Split(strings.TrimPrefix(path.Clean(hdr.Name), "./"))
 		mode, ok := wanted[name]
-		if dir != "s-ui/" || !ok {
+		if dir == "s-ui/scripts/" && (name == "kernel-fast-liseck.py" || name == "s-ui-fast-liseck-kernel.service") {
+			mode, ok = 0644, true
+		} else if dir != "s-ui/" || !ok {
 			continue
 		}
 		out, err := os.OpenFile(filepath.Join(dst, name), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
@@ -340,7 +356,8 @@ func replaceFile(src, dst string, mode os.FileMode) error {
 // would be killed with the rest of the service's cgroup on the stop. The pause
 // lets the answer to this request reach the panel first.
 func scheduleRestart(exe string) error {
-	script := "sleep 2; systemctl daemon-reload; systemctl stop s-ui; '" + exe + "' migrate; systemctl start s-ui"
+	script := "sleep 2; systemctl daemon-reload; systemctl stop s-ui; '" + exe + "' migrate; systemctl start s-ui; " +
+		"systemctl try-restart s-ui-fast-liseck-kernel.service"
 	args := []string{
 		"--no-block", "--collect",
 		"--unit", "s-ui-update-" + time.Now().Format("20060102150405"),

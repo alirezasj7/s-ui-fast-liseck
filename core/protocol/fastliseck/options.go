@@ -20,6 +20,7 @@ type Options struct {
 	Port          uint16 `json:"listen_port"`
 	PublicHost    string `json:"public_host,omitempty"`
 	RedundantSend bool   `json:"redundant_send,omitempty"`
+	KernelRouting *bool  `json:"kernel_routing,omitempty"`
 	PrivateKey    string `json:"private_key"`
 	Users         []Peer `json:"users,omitempty"`
 }
