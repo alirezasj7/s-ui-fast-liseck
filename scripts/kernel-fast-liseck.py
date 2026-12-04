@@ -31,6 +31,11 @@ PANEL_PORT = 19094
 COMPACT_FRAME = 1360
 LEGACY_FRAME = 1510
 WIREGUARD_HANDSHAKE_SIZES = {1: 148, 2: 92, 3: 64}
+# Keep the per-device identities in sync with core/protocol/fastliseck/options.go.
+DEVICE_POOLS = tuple(ipaddress.IPv4Network(cidr) for cidr in (
+    "10.64.0.0/10", "10.128.0.0/10", "10.192.0.0/10", "100.64.0.0/10",
+))
+CLIENT_SOURCES = "{ " + ", ".join(map(str, DEVICE_POOLS)) + " }"
 
 
 class InboundChanged(Exception):
@@ -68,16 +73,27 @@ def profile(db, inbound):
     if len(key) != 32:
         raise RuntimeError("Invalid Fast Liseck server key")
     peers = []
-    for (client,) in db.execute("""
-        select distinct c.id from clients c, json_each(cast(c.inbounds as text)) b
+    for client, count in db.execute("""
+        select distinct c.id, c.fast_liseck_devices from clients c, json_each(cast(c.inbounds as text)) b
         where b.value=? and c.enable=1 and (c.expiry<=0 or c.expiry>unixepoch())
         and (c.volume<=0 or c.up+c.down<c.volume)
         order by c.id
     """, (inbound,)):
         if not 0 < client < (1 << 22) - 2:
             raise RuntimeError("Client ID exceeds the Fast Liseck IPv4 pool")
-        peers.append(client)
+        count = count or 1
+        if not 1 <= count <= len(DEVICE_POOLS):
+            raise RuntimeError("Invalid Fast Liseck device count")
+        peers.extend((client, slot) for slot in range(1, count + 1))
     return options, key, peers
+
+
+def device_identity(key, client, slot):
+    identity = client.to_bytes(8, "big")
+    if slot > 1:
+        identity += bytes((slot,))
+    secret = hmac.new(key, b"s-ui-fast-liseck/peer-key/v1:" + identity, hashlib.sha256).digest()
+    return secret, DEVICE_POOLS[slot - 1][client + 1]
 
 
 class Peers:
@@ -87,6 +103,7 @@ class Peers:
         self.snapshot = None
         self.clients = {}
         self.stats = {}
+        self.device_routes = set()
 
     def account(self):
         current = {}
@@ -120,17 +137,23 @@ class Peers:
             return bool(options.get("redundant_send"))
         clients = {}
         config = f"[Interface]\nPrivateKey = {options['private_key']}\nListenPort = {PORT}\n"
-        for client in peers:
-            secret = hmac.new(key, b"s-ui-fast-liseck/peer-key/v1:" + client.to_bytes(8, "big"),
-                              hashlib.sha256).digest()
+        device_routes = set()
+        for client, slot in peers:
+            secret, addr = device_identity(key, client, slot)
             public = command("wg", "pubkey", data=base64.b64encode(secret).decode() + "\n").strip()
-            addr = ipaddress.IPv4Address(int(ipaddress.IPv4Address("10.64.0.0")) + client + 1)
             config += f"\n[Peer]\nPublicKey = {public}\nAllowedIPs = {addr}/32\n"
             clients[public] = client
+            if slot > 1:
+                device_routes.add(addr)
+        for addr in sorted(device_routes - self.device_routes):
+            command("ip", "-4", "route", "add", f"{addr}/32", "dev", DEVICE)
         with tempfile.NamedTemporaryFile(mode="w", dir=STATE.parent) as file:
             file.write(config)
             file.flush()
             command("wg", "syncconf", DEVICE, file.name)
+        for addr in sorted(self.device_routes - device_routes):
+            command("ip", "-4", "route", "del", f"{addr}/32", "dev", DEVICE)
+        self.device_routes = device_routes
         self.clients = clients
         self.snapshot = identity
         return bool(options.get("redundant_send"))
@@ -145,10 +168,10 @@ def setup_firewall(args, port, forward):
     intercept = ""
     accept_panel = ""
     forward_direct = f"""
-        iifname "{DEVICE}" oifname "{args.wan}" ip saddr 10.64.0.0/10 accept
+        iifname "{DEVICE}" oifname "{args.wan}" ip saddr {CLIENT_SOURCES} accept
         iifname "{args.wan}" oifname "{DEVICE}" ct state established,related accept
     """
-    masquerade = f'iifname "{DEVICE}" oifname "{args.wan}" ip saddr 10.64.0.0/10 masquerade'
+    masquerade = f'iifname "{DEVICE}" oifname "{args.wan}" ip saddr {CLIENT_SOURCES} masquerade'
     if args.panel_routing:
         accept_panel = f'iifname "{DEVICE}" meta mark {POLICY_MARK} accept'
         forward_direct = masquerade = guard = ""
@@ -157,7 +180,7 @@ def setup_firewall(args, port, forward):
         type filter hook prerouting priority mangle; policy accept;
         iifname "{DEVICE}" ip daddr {deny} drop
         iifname "{DEVICE}" ip daddr 168.63.129.16 drop
-        iifname "{DEVICE}" ip saddr 10.64.0.0/10 meta l4proto {{ tcp, udp }} \
+        iifname "{DEVICE}" ip saddr {CLIENT_SOURCES} meta l4proto {{ tcp, udp }} \
             tproxy ip to 127.0.0.1:{PANEL_PORT} meta mark set {POLICY_MARK} accept
         iifname "{DEVICE}" drop
     }}

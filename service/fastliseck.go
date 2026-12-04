@@ -81,31 +81,40 @@ func prepareFastLiseck(tx *gorm.DB, in *model.Inbound, hostname string) error {
 
 func fastLiseckUsers(db *gorm.DB, condition string, args []any, inbound map[string]interface{}) ([]json.RawMessage, error) {
 	var clients []model.Client
-	if err := db.Model(&model.Client{}).Select("id", "name").Where("enable = ?", true).Where(condition, args...).Find(&clients).Error; err != nil {
+	if err := db.Model(&model.Client{}).Select("id", "name", "fast_liseck_devices").Where("enable = ?", true).Where(condition, args...).Find(&clients).Error; err != nil {
 		return nil, err
 	}
 	key, _ := inbound["private_key"].(string)
 	options := fastliseck.Options{PrivateKey: key}
 	users := make([]json.RawMessage, 0, len(clients))
 	for _, client := range clients {
-		peer, err := options.Peer(client.Id, client.Name)
-		if err != nil {
-			return nil, err
+		for slot := uint8(1); slot <= max(1, client.FastLiseckDevices); slot++ {
+			peer, err := options.DevicePeer(client.Id, client.Name, slot)
+			if err != nil {
+				return nil, err
+			}
+			data, err := json.Marshal(peer)
+			if err != nil {
+				return nil, err
+			}
+			users = append(users, data)
 		}
-		data, err := json.Marshal(peer)
-		if err != nil {
-			return nil, err
-		}
-		users = append(users, data)
 	}
 	return users, nil
 }
 
 func (s *InboundService) FastLiseckProfile(clientID, inboundID uint) ([]byte, error) {
+	return s.FastLiseckDeviceProfile(clientID, inboundID, 1, fastliseck.DefaultPaddingSize)
+}
+
+func (s *InboundService) FastLiseckDeviceProfile(clientID, inboundID uint, slot uint8, padding int) ([]byte, error) {
 	db := database.GetDB()
 	var client model.Client
 	if err := db.Where("id = ? AND enable = ? AND (expiry = 0 OR expiry > unixepoch())", clientID, true).First(&client).Error; err != nil {
 		return nil, err
+	}
+	if slot < 1 || slot > max(1, client.FastLiseckDevices) {
+		return nil, gorm.ErrRecordNotFound
 	}
 	var selected []uint
 	if err := json.Unmarshal(client.Inbounds, &selected); err != nil {
@@ -123,7 +132,7 @@ func (s *InboundService) FastLiseckProfile(clientID, inboundID uint) ([]byte, er
 		if err := json.Unmarshal(in.Options, &options); err != nil {
 			return nil, err
 		}
-		return options.Profile(clientID)
+		return options.DeviceProfile(clientID, slot, padding)
 	}
 	return nil, gorm.ErrRecordNotFound
 }

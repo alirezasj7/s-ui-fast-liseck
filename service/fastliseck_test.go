@@ -59,6 +59,47 @@ func TestFastLiseckManagedClientProfile(t *testing.T) {
 	if err := json.Unmarshal(compiled[0], &runtimeOptions); err != nil || runtimeOptions.Port != 9091 {
 		t.Fatal("the exported port changed the local listener", err)
 	}
+	client.FastLiseckDevices = 2
+	data, err = json.Marshal(client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed, err := s.ClientService.Save(db, "edit", data, "panel.example.com")
+	if err != nil || len(changed) != 1 || changed[0] != in.Id {
+		t.Fatal("changing the device count did not schedule a peer refresh", changed, err)
+	}
+	phone, err := s.FastLiseckProfile(client.Id, in.Id)
+	if err != nil || string(phone) != string(profile) {
+		t.Fatal("the primary profile changed after adding a device", err)
+	}
+	laptop, err := s.FastLiseckDeviceProfile(client.Id, in.Id, 2, 1510)
+	if err != nil || !strings.Contains(string(laptop), "Address = 10.128.0.2/32") ||
+		!strings.Contains(string(laptop), "# fastliseckframesize = 1510") || strings.Contains(string(laptop), "FastLiseckFrameSize") {
+		t.Fatal("the second device did not receive a compatible legacy profile", err)
+	}
+	if _, err = s.FastLiseckDeviceProfile(client.Id, in.Id, 3, 1360); err == nil {
+		t.Fatal("a profile was generated for a device outside the client's limit")
+	}
+	compiled, err = s.GetAllConfig(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(compiled[0], &runtimeOptions); err != nil || len(runtimeOptions.Users) != 2 ||
+		runtimeOptions.Users[0].Name != runtimeOptions.Users[1].Name ||
+		runtimeOptions.Users[0].PublicKey == runtimeOptions.Users[1].PublicKey {
+		t.Fatal("device peers do not have distinct keys under the same account", err)
+	}
+	client.FastLiseckDevices = 0
+	data, err = json.Marshal(client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.ClientService.Save(db, "edit", data, "panel.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.FastLiseckDeviceProfile(client.Id, in.Id, 2, 1360); err != nil {
+		t.Fatal("editing from an older client cleared the device count", err)
+	}
 	if err = db.Model(&client).Update("enable", false).Error; err != nil {
 		t.Fatal(err)
 	}

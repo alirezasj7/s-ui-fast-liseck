@@ -15,6 +15,11 @@ import (
 
 const Type = "fast-liseck"
 const MTU = 1280
+const MaxDevices = 4
+const DefaultPaddingSize = compactFrameSize
+
+// The primary pool and derivation keep the profiles issued before device slots.
+var devicePools = [MaxDevices]uint32{0x0a400000, 0x0a800000, 0x0ac00000, 0x64400000}
 
 type Options struct {
 	Port          uint16 `json:"listen_port"`
@@ -41,6 +46,10 @@ func ParseKey(encoded string) ([]byte, error) {
 }
 
 func peerIdentity(serverKey string, id uint) (*ecdh.PrivateKey, netip.Addr, error) {
+	return deviceIdentity(serverKey, id, 1)
+}
+
+func deviceIdentity(serverKey string, id uint, slot uint8) (*ecdh.PrivateKey, netip.Addr, error) {
 	secret, err := ParseKey(serverKey)
 	if err != nil {
 		return nil, netip.Addr{}, err
@@ -50,19 +59,30 @@ func peerIdentity(serverKey string, id uint) (*ecdh.PrivateKey, netip.Addr, erro
 	if id == 0 || uint64(id) >= (1<<22)-2 {
 		return nil, netip.Addr{}, errors.New("client ID is outside the WireGuard address pool")
 	}
-	host := uint32(id) + 1
-	address := netip.AddrFrom4([4]byte{10, 64 + byte(host>>16), byte(host >> 8), byte(host)})
+	if slot < 1 || slot > MaxDevices {
+		return nil, netip.Addr{}, errors.New("invalid WireGuard device number")
+	}
+	var ipv4 [4]byte
+	binary.BigEndian.PutUint32(ipv4[:], devicePools[slot-1]+uint32(id)+1)
+	address := netip.AddrFrom4(ipv4)
 	var identity [8]byte
 	binary.BigEndian.PutUint64(identity[:], uint64(id))
 	digest := hmac.New(sha256.New, secret)
 	digest.Write([]byte("s-ui-fast-liseck/peer-key/v1:"))
 	digest.Write(identity[:])
+	if slot > 1 {
+		digest.Write([]byte{slot})
+	}
 	key, err := ecdh.X25519().NewPrivateKey(digest.Sum(nil))
 	return key, address, err
 }
 
 func (o Options) Peer(id uint, name string) (Peer, error) {
-	key, address, err := peerIdentity(o.PrivateKey, id)
+	return o.DevicePeer(id, name, 1)
+}
+
+func (o Options) DevicePeer(id uint, name string, slot uint8) (Peer, error) {
+	key, address, err := deviceIdentity(o.PrivateKey, id, slot)
 	if err != nil {
 		return Peer{}, err
 	}
@@ -70,7 +90,18 @@ func (o Options) Peer(id uint, name string) (Peer, error) {
 }
 
 func (o Options) Profile(id uint) ([]byte, error) {
-	key, address, err := peerIdentity(o.PrivateKey, id)
+	return o.DeviceProfile(id, 1, DefaultPaddingSize)
+}
+
+func ValidPaddingSize(size int) bool {
+	return size == compactFrameSize || size == frameSize
+}
+
+func (o Options) DeviceProfile(id uint, slot uint8, padding int) ([]byte, error) {
+	if !ValidPaddingSize(padding) {
+		return nil, errors.New("invalid Fast Liseck UDP padding size")
+	}
+	key, address, err := deviceIdentity(o.PrivateKey, id, slot)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +117,13 @@ func (o Options) Profile(id uint) ([]byte, error) {
 	if port == 0 {
 		port = o.Port
 	}
-	return fmt.Appendf(nil, "# FastLiseckFrameSize = %d\n[Interface]\nPrivateKey = %s\nAddress = %s/32\nDNS = 1.1.1.1, 8.8.8.8\nMTU = %d\n\n[Peer]\nPublicKey = %s\nEndpoint = %s\nAllowedIPs = 0.0.0.0/0\nPersistentKeepalive = 25\n",
-		compactFrameSize, base64.StdEncoding.EncodeToString(key.Bytes()), address, MTU,
+	// Android reads the marker case-insensitively. Older Throne Lite versions
+	// ignore the lowercase marker and use legacy framing as their default.
+	header := fmt.Sprintf("# fastliseckframesize = %d\n", padding)
+	if padding == compactFrameSize {
+		header = fmt.Sprintf("# FastLiseckFrameSize = %d\n", padding)
+	}
+	return fmt.Appendf(nil, "%s[Interface]\nPrivateKey = %s\nAddress = %s/32\nDNS = 1.1.1.1, 8.8.8.8\nMTU = %d\n\n[Peer]\nPublicKey = %s\nEndpoint = %s\nAllowedIPs = 0.0.0.0/0\nPersistentKeepalive = 25\n",
+		header, base64.StdEncoding.EncodeToString(key.Bytes()), address, MTU,
 		base64.StdEncoding.EncodeToString(serverKey.PublicKey().Bytes()), net.JoinHostPort(o.PublicHost, strconv.Itoa(int(port)))), nil
 }

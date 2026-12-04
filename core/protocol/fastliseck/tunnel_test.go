@@ -7,6 +7,7 @@ import (
 	"crypto/ecdh"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -39,9 +40,12 @@ func TestFastLiseckTunnelCarriesTCP(t *testing.T) {
 	t.Run("standard", func(t *testing.T) { testTunnelCarriesTCP(t, 0) })
 	t.Run("legacy", func(t *testing.T) { testTunnelCarriesTCP(t, frameSize) })
 	t.Run("compact", func(t *testing.T) { testTunnelCarriesTCP(t, compactFrameSize) })
+	t.Run("multiple devices on one account", func(t *testing.T) {
+		testTunnelCarriesTCP(t, compactFrameSize, frameSize, 0)
+	})
 }
 
-func testTunnelCarriesTCP(t *testing.T, wireSize int) {
+func testTunnelCarriesTCP(t *testing.T, wireSizes ...int) {
 	document := strings.Repeat("over Fast Liseck\n", 4096)
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, document)
@@ -59,7 +63,14 @@ func testTunnelCarriesTCP(t *testing.T, wireSize int) {
 		t.Fatal(err)
 	}
 	opts := Options{PrivateKey: base64.StdEncoding.EncodeToString(key.Bytes())}
-	peer, err := opts.Peer(1, "test-user")
+	peers := make([]Peer, len(wireSizes))
+	for i := range wireSizes {
+		peers[i], err = opts.DevicePeer(1, "test-user", uint8(i+1))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	users, err := json.Marshal(peers)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,10 +84,10 @@ func testTunnelCarriesTCP(t *testing.T, wireSize int) {
 		service.NewRegistry(), certificate.NewRegistry())
 	cfg := fmt.Appendf(nil, `{
 	  "log":{"disabled":true},
-	  "inbounds":[{"type":"fast-liseck","tag":"vpn","listen_port":%d,"private_key":%q,"redundant_send":true,"users":[{"name":"test-user","public_key":%q,"address":%q}]}],
+	  "inbounds":[{"type":"fast-liseck","tag":"vpn","listen_port":%d,"private_key":%q,"redundant_send":true,"users":%s}],
 	  "outbounds":[{"type":"direct","tag":"direct"}],
 	  "route":{"rules":[{"inbound":"vpn","auth_user":"test-user","action":"route","outbound":"direct","override_address":"127.0.0.1","override_port":%d}]}
-	}`, port, opts.PrivateKey, peer.PublicKey, peer.Address.String(), origin.Listener.Addr().(*net.TCPAddr).Port)
+	}`, port, opts.PrivateKey, users, origin.Listener.Addr().(*net.TCPAddr).Port)
 	parsed, err := J.UnmarshalExtendedContext[option.Options](ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -90,9 +101,35 @@ func testTunnelCarriesTCP(t *testing.T, wireSize int) {
 		t.Fatal(err)
 	}
 
+	clients := make([]*http.Client, len(wireSizes))
+	for i, wireSize := range wireSizes {
+		clients[i] = startTunnelClient(t, ctx, opts, uint8(i+1), wireSize, port, peers[i].Address, key.PublicKey())
+	}
+	t.Run("connected devices", func(t *testing.T) {
+		for i, client := range clients {
+			t.Run(fmt.Sprintf("device %d", i+1), func(t *testing.T) {
+				t.Parallel()
+				for range 2 {
+					response, err := client.Get("http://9.9.9.9/")
+					if err != nil {
+						t.Fatal(err)
+					}
+					body, err := io.ReadAll(response.Body)
+					_ = response.Body.Close()
+					if err != nil || string(body) != document {
+						t.Fatalf("unexpected tunneled response of %d bytes: %v", len(body), err)
+					}
+				}
+			})
+		}
+	})
+}
+
+func startTunnelClient(t *testing.T, ctx context.Context, opts Options, slot uint8, wireSize, port int, address netip.Addr, serverKey *ecdh.PublicKey) *http.Client {
+	t.Helper()
 	stack, err := wireguard.NewDevice(wireguard.DeviceOptions{
 		Context: ctx, Logger: log.NewNOPFactory().Logger(), MTU: MTU,
-		Address: []netip.Prefix{netip.PrefixFrom(peer.Address, 32)},
+		Address: []netip.Prefix{netip.PrefixFrom(address, 32)},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -108,12 +145,12 @@ func testTunnelCarriesTCP(t *testing.T, wireSize int) {
 	client := device.NewDevice(ctx, &guardedStack{Device: stack}, bind, &device.Logger{
 		Verbosef: func(string, ...any) {}, Errorf: func(string, ...any) {},
 	}, 1)
-	defer client.Close()
-	clientKey, _, err := peerIdentity(opts.PrivateKey, 1)
+	t.Cleanup(client.Close)
+	clientKey, _, err := deviceIdentity(opts.PrivateKey, 1, slot)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = client.IpcSet(fmt.Sprintf("private_key=%x\npublic_key=%x\nendpoint=127.0.0.1:%d\nallowed_ip=0.0.0.0/0\n", clientKey.Bytes(), key.PublicKey().Bytes(), port)); err != nil {
+	if err = client.IpcSet(fmt.Sprintf("private_key=%x\npublic_key=%x\nendpoint=127.0.0.1:%d\nallowed_ip=0.0.0.0/0\n", clientKey.Bytes(), serverKey.Bytes(), port)); err != nil {
 		t.Fatal(err)
 	}
 	if err = client.Up(); err != nil {
@@ -122,15 +159,6 @@ func testTunnelCarriesTCP(t *testing.T, wireSize int) {
 	transport := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 		return stack.DialContext(ctx, network, M.ParseSocksaddr(addr))
 	}}
-	defer transport.CloseIdleConnections()
-	httpClient := &http.Client{Transport: transport, Timeout: 12 * time.Second}
-	response, err := httpClient.Get("http://9.9.9.9/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer response.Body.Close()
-	body, err := io.ReadAll(response.Body)
-	if err != nil || string(body) != document {
-		t.Fatalf("unexpected tunneled response of %d bytes: %v", len(body), err)
-	}
+	t.Cleanup(transport.CloseIdleConnections)
+	return &http.Client{Transport: transport, Timeout: 12 * time.Second}
 }

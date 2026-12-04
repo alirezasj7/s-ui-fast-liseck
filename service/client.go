@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alireza0/s-ui/core/protocol/fastliseck"
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/logger"
@@ -39,7 +40,7 @@ func (s *ClientService) GetAll() (*[]model.Client, error) {
 	db := database.GetDB()
 	var clients []model.Client
 	err := db.Model(model.Client{}).
-		Select("`id`, `enable`, `name`, `desc`, `group`, `remark`, `inbounds`, `up`, `down`, `volume`, `expiry`, `created_at`, `online_at`").
+		Select("`id`, `enable`, `name`, `desc`, `group`, `remark`, `inbounds`, `up`, `down`, `volume`, `expiry`, `created_at`, `online_at`, `fast_liseck_devices`").
 		Scan(&clients).Error
 	if err != nil {
 		return nil, err
@@ -692,6 +693,9 @@ func (s *ClientService) ResetAllClientsTraffic() ([]uint, error) {
 }
 
 func setConfigIdentity(client *model.Client) error {
+	if client.FastLiseckDevices > fastliseck.MaxDevices {
+		return common.NewErrorf("a Fast Liseck user can have at most %d devices", fastliseck.MaxDevices)
+	}
 	if client.Name == "" || len(client.Config) < 2 {
 		return nil
 	}
@@ -726,6 +730,9 @@ func (s *ClientService) findInboundsChanges(tx *gorm.DB, client *model.Client, f
 		client.Links = oldClient.Links
 		client.Config = oldClient.Config
 	}
+	if client.FastLiseckDevices == 0 {
+		client.FastLiseckDevices = max(1, oldClient.FastLiseckDevices)
+	}
 	err = json.Unmarshal(oldClient.Inbounds, &oldInboundIds)
 	if err != nil {
 		return nil, err
@@ -737,6 +744,7 @@ func (s *ClientService) findInboundsChanges(tx *gorm.DB, client *model.Client, f
 
 	// Check client.Config changes
 	if !bytes.Equal(oldClient.Config, client.Config) ||
+		max(1, oldClient.FastLiseckDevices) != client.FastLiseckDevices ||
 		oldClient.Name != client.Name ||
 		oldClient.Enable != client.Enable {
 		return common.UnionUintArray(oldInboundIds, newInboundIds), nil

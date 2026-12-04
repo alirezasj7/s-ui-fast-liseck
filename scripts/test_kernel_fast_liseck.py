@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -62,6 +63,18 @@ class WireGuardDatagramTest(unittest.TestCase):
             frame = bytes(3) + len(handshake).to_bytes(2, "big") + bytes(1) + handshake
             self.assertEqual(gateway.wireguard_payload(frame.ljust(size, b"\x00")), (handshake, size))
         self.assertEqual(gateway.wireguard_payload(handshake[:-1]), (b"", 0))
+
+
+class DevicePeerTest(unittest.TestCase):
+    def test_device_slots_have_separate_keys_and_addresses(self):
+        key = bytes(range(32))
+        identities = [gateway.device_identity(key, 1, slot) for slot in range(1, 5)]
+        self.assertEqual([str(address) for _, address in identities], [
+            "10.64.0.2", "10.128.0.2", "10.192.0.2", "100.64.0.2",
+        ])
+        self.assertEqual(len({secret for secret, _ in identities}), 4)
+        self.assertEqual(hashlib.sha256(identities[1][0]).hexdigest(),
+                         "23f00d6913c004aaf0ca663315b32aec8bd27bc1dca4a75c94d1da31007b5b9b")
 
 
 if __name__ == "__main__":

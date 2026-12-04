@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/alireza0/s-ui/core/protocol/fastliseck"
 	"github.com/alireza0/s-ui/util/common"
 
 	"github.com/gin-gonic/gin"
@@ -89,12 +90,22 @@ func (a *APIHandler) getHandler(c *gin.Context) {
 			c.String(http.StatusBadRequest, "invalid client or inbound")
 			return
 		}
-		profile, err := a.InboundService.FastLiseckProfile(uint(client), uint(inbound))
+		device, deviceErr := strconv.ParseUint(c.DefaultQuery("device", "1"), 10, 8)
+		padding, paddingErr := strconv.Atoi(c.DefaultQuery("padding", strconv.Itoa(fastliseck.DefaultPaddingSize)))
+		if deviceErr != nil || device == 0 || device > fastliseck.MaxDevices || paddingErr != nil || !fastliseck.ValidPaddingSize(padding) {
+			c.String(http.StatusBadRequest, "invalid device or UDP padding size")
+			return
+		}
+		profile, err := a.InboundService.FastLiseckDeviceProfile(uint(client), uint(inbound), uint8(device), padding)
 		if err != nil {
 			c.String(http.StatusNotFound, "Fast Liseck profile unavailable")
 			return
 		}
-		c.Header("Content-Disposition", "attachment; filename=Fast-Liseck-"+strconv.FormatUint(client, 10)+"-"+strconv.FormatUint(inbound, 10)+".conf")
+		filename := "Fast-Liseck-" + strconv.FormatUint(client, 10) + "-" + strconv.FormatUint(inbound, 10)
+		if device > 1 {
+			filename += "-device-" + strconv.FormatUint(device, 10)
+		}
+		c.Header("Content-Disposition", "attachment; filename="+filename+".conf")
 		c.Data(http.StatusOK, "application/octet-stream", profile)
 	case "load":
 		a.ApiService.LoadData(c)

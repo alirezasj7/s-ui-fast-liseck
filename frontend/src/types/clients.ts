@@ -28,7 +28,10 @@ export interface Client {
   totalDown?: number
   createdAt?: number
   onlineAt?: number
+  fastLiseckDevices?: number
 }
+
+export const fastLiseckDeviceLimit = 4
 
 const defaultClient: Client = {
   enable: true,

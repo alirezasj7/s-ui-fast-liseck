@@ -42,6 +42,8 @@ type Client struct {
 	Group    string          `json:"group" form:"group"`
 	Remark   string          `json:"remark" form:"remark"`
 
+	FastLiseckDevices uint8 `json:"fastLiseckDevices,omitempty" gorm:"default:1;not null"`
+
 	// Timestamps (unix seconds): creation time and last time the client had traffic
 	CreatedAt int64 `json:"createdAt" form:"createdAt" gorm:"default:0;not null"`
 	OnlineAt  int64 `json:"onlineAt" form:"onlineAt" gorm:"default:0;not null"`

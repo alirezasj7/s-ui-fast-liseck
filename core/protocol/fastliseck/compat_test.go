@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"crypto/ecdh"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"net"
 	"strings"
 	"testing"
@@ -13,6 +15,22 @@ import (
 
 	"github.com/sagernet/wireguard-go/conn"
 )
+
+func TestFastLiseckDeviceIdentityMatchesKernel(t *testing.T) {
+	var server [32]byte
+	for i := range server {
+		server[i] = byte(i)
+	}
+	key, addr, err := deviceIdentity(base64.StdEncoding.EncodeToString(server[:]), 1, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(key.Bytes())
+	if addr.String() != "10.128.0.2" ||
+		hex.EncodeToString(sum[:]) != "23f00d6913c004aaf0ca663315b32aec8bd27bc1dca4a75c94d1da31007b5b9b" {
+		t.Fatal("device identity does not match the kernel WireGuard gateway")
+	}
+}
 
 func TestFastLiseckProfileIdentity(t *testing.T) {
 	server, err := ecdh.X25519().GenerateKey(rand.Reader)
