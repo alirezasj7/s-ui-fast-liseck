@@ -5,7 +5,8 @@ import * as vuetifyComponents from 'vuetify/components'
 import * as directives from 'vuetify/directives'
 import { createPinia, setActivePinia } from 'pinia'
 import { i18n } from '@/locales'
-import type { Component } from 'vue'
+import { reactive, type Component } from 'vue'
+import type { Shadowsocks } from '@/types/inbounds'
 
 // No test here should reach the network or raise a toast.
 vi.mock('@/plugins/httputil', () => ({
@@ -263,6 +264,35 @@ describe('WgPeer with a peer the key store does not know', () => {
     await publicKeyField.setValue('rotated-key')
     expect(peer.public_key).toBe('rotated-key')
     expect(ext.keys[0].public_key).toBe('rotated-key')
+  })
+})
+
+describe('Shadowsocks UDP padding form', () => {
+  it('shows the switch only for AES-128 Shadowsocks 2022 inbounds and writes through to the form', async () => {
+    const component = (await import('./protocols/Shadowsocks.vue')).default
+    const data = reactive<Shadowsocks>({
+      id: 1, type: 'shadowsocks', tag: 'ss-in', tls_id: 0, listen: '127.0.0.1', listen_port: 20220,
+      method: '2022-blake3-aes-128-gcm', password: 'seed',
+    })
+    const wrapper = mount(component, { props: { direction: 'in', data }, global: { plugins: [vuetify, i18n] } })
+    const padding = () => wrapper.findAllComponents(vuetifyComponents.VSwitch)
+      .find(control => control.props('label') === i18n.global.t('in.ssUdpPadding1510'))
+
+    expect(padding()?.find('input').element.checked).toBe(false)
+    await padding()?.find('input').setValue(true)
+    expect(data.udp_padding_1510).toBe(true)
+
+    await wrapper.setProps({ direction: 'out' })
+    expect(padding()).toBeUndefined()
+    await wrapper.setProps({ direction: 'in' })
+    const methods = wrapper.findAllComponents(vuetifyComponents.VSelect)
+      .find(control => control.props('label') === i18n.global.t('in.ssMethod'))
+    expect(methods).toBeDefined()
+    methods?.vm.$emit('update:modelValue', '2022-blake3-aes-256-gcm')
+    await wrapper.vm.$nextTick()
+    expect(padding()).toBeUndefined()
+    expect(data.udp_padding_1510).toBeUndefined()
+    wrapper.unmount()
   })
 })
 

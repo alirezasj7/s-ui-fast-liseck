@@ -42,6 +42,18 @@
           hide-details
         />
       </v-col>
+      <v-col
+        v-if="direction === 'in' && data.method === udpPaddingMethod"
+        cols="12"
+        sm="6"
+      >
+        <v-switch
+          v-model="data.udp_padding_1510"
+          color="primary"
+          :label="$t('in.ssUdpPadding1510')"
+          hide-details
+        />
+      </v-col>
     </v-row>
     <v-row v-if="data.method != 'none' || direction == 'out'">
       <v-col
@@ -100,6 +112,7 @@ interface ShadowsocksData {
   method: string
   password?: string
   managed?: boolean
+  udp_padding_1510?: boolean
   plugin?: string
   plugin_opts?: string
 }
@@ -117,6 +130,8 @@ defineProps<{
   direction: 'in' | 'out'
 }>()
 
+const udpPaddingMethod = '2022-blake3-aes-128-gcm'
+
 const ssMethods = [
   "none",
   "aes-128-gcm",
@@ -124,14 +139,17 @@ const ssMethods = [
   "aes-256-gcm",
   "chacha20-ietf-poly1305",
   "xchacha20-ietf-poly1305",
-  "2022-blake3-aes-128-gcm",
+  udpPaddingMethod,
   "2022-blake3-aes-256-gcm",
   "2022-blake3-chacha20-poly1305"
 ]
 
 function changeMethod(ssMethod :string) {
+  if (ssMethod !== udpPaddingMethod) {
+    delete data.value.udp_padding_1510
+  }
   if (ssMethod.startsWith('2022')) {
-    data.value.password = ssMethod == "2022-blake3-aes-128-gcm" ? RandomUtil.randomShadowsocksPassword(16) : RandomUtil.randomShadowsocksPassword(32)
+    data.value.password = ssMethod === udpPaddingMethod ? RandomUtil.randomShadowsocksPassword(16) : RandomUtil.randomShadowsocksPassword(32)
   } else if (ssMethod == 'none') {
     delete data.value.password
   } else {

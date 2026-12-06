@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/alireza0/s-ui/core/protocol/fastliseck"
+	"github.com/alireza0/s-ui/core/protocol/shadowsocks"
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/logger"
@@ -129,6 +130,15 @@ func (s *InboundService) Save(tx *gorm.DB, act string, data json.RawMessage, ini
 			}
 			if options.Version != 6 {
 				return fmt.Errorf("this panel supports Snell 6 inbounds")
+			}
+		}
+		if inbound.Type == "shadowsocks" {
+			var options shadowsocks.Options
+			if err = json.Unmarshal(inbound.Options, &options); err != nil {
+				return err
+			}
+			if err = options.Validate(); err != nil {
+				return err
 			}
 		}
 		if inbound.TlsId > 0 {
@@ -284,7 +294,7 @@ func (s *InboundService) GetAllConfig(db *gorm.DB) ([]json.RawMessage, error) {
 
 func supportedInbound(kind string) bool {
 	switch kind {
-	case fastliseck.Type, "hysteria", "hysteria2", "anytls", "snell":
+	case fastliseck.Type, "hysteria", "hysteria2", "anytls", "snell", "shadowsocks":
 		return true
 	}
 	return false

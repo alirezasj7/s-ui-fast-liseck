@@ -535,6 +535,7 @@ export default {
     port: "Port",
     ssMethod: "Method",
     ssManageable: "Manageable",
+    ssUdpPadding1510: "UDP padding up to 1510 bytes",
     sSide: "Server Side",
     cSide: "Client Side",
     multiDomain: "Multi Domain",

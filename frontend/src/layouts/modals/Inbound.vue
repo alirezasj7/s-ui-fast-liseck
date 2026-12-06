@@ -44,6 +44,7 @@
                   { title: 'Hysteria 2', value: inTypes.Hysteria2 },
                   { title: 'AnyTLS', value: inTypes.AnyTls },
                   { title: 'Snell 6', value: inTypes.Snell },
+                  { title: 'Shadowsocks', value: inTypes.Shadowsocks },
                 ]"
                 @update:model-value="changeType"
               />
@@ -331,7 +332,7 @@ export default {
       loading: false,
       side: "s",
       inTypes: InTypes,
-      inboundWithUsers: ['fast-liseck', 'hysteria', 'hysteria2', 'anytls', 'snell'],
+      inboundWithUsers: ['fast-liseck', 'hysteria', 'hysteria2', 'anytls', 'snell', 'shadowsocks'],
       publicHostPlaceholder: location.hostname,
       initUsers: {
         model: 'none',

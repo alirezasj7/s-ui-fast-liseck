@@ -535,6 +535,7 @@ export default {
     port: "پورت",
     ssMethod: "روش",
     ssManageable: "قابل مدیریت",
+    ssUdpPadding1510: "پدینگ UDP تا ۱۵۱۰ بایت",
     sSide: "سمت سرور",
     cSide: "سمت کاربر",
     multiDomain: "دامنه چندگانه",

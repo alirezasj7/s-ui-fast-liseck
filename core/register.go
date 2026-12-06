@@ -5,6 +5,7 @@ import (
 	"github.com/alireza0/s-ui/core/protocol/fastliseck"
 	suiHysteria "github.com/alireza0/s-ui/core/protocol/hysteria"
 	suiHysteria2 "github.com/alireza0/s-ui/core/protocol/hysteria2"
+	suiShadowsocks "github.com/alireza0/s-ui/core/protocol/shadowsocks"
 
 	suiSnell "github.com/alireza0/s-ui/core/protocol/snell"
 
@@ -58,6 +59,7 @@ func InboundRegistry() *inbound.Registry {
 	suiAnytls.RegisterInbound(registry)
 	suiHysteria.RegisterInbound(registry)
 	suiHysteria2.RegisterInbound(registry)
+	suiShadowsocks.RegisterInbound(registry)
 
 	return registry
 }
