@@ -19,6 +19,7 @@ import (
 	"github.com/sagernet/sing-box/option"
 	upstream "github.com/sagernet/sing-box/protocol/shadowsocks"
 	ss "github.com/sagernet/sing-shadowsocks"
+	"github.com/sagernet/sing-shadowsocks/shadowaead_2022"
 	"github.com/sagernet/sing/common"
 	"github.com/sagernet/sing/common/auth"
 	"github.com/sagernet/sing/common/buf"
@@ -29,21 +30,39 @@ import (
 )
 
 const (
-	paddingMethod  = "2022-blake3-aes-128-gcm"
-	udpPayloadSize = 1510
+	legacyUDPPayloadSize = 1510
+	maxUDPPayloadSize    = 65507 // IPv4 maximum with a 20-byte IP header
 )
 
 type Options struct {
 	option.ShadowsocksInboundOptions
+	UDPPaddingSize *int `json:"udp_padding_size,omitempty"`
 	UDPPadding1510 bool `json:"udp_padding_1510,omitempty"`
 }
 
-func (o Options) Validate() error {
-	if o.UDPPadding1510 && o.Method != paddingMethod {
-		return fmt.Errorf("udp_padding_1510 requires Shadowsocks method %s", paddingMethod)
+func (o Options) udpPaddingSize() int {
+	if o.UDPPaddingSize != nil {
+		return *o.UDPPaddingSize
 	}
-	if o.UDPPadding1510 && len(o.Destinations) > 0 {
-		return fmt.Errorf("udp_padding_1510 requires a Shadowsocks server inbound without relay destinations")
+	if o.UDPPadding1510 {
+		return legacyUDPPayloadSize
+	}
+	return 0
+}
+
+func (o Options) Validate() error {
+	paddingSize := o.udpPaddingSize()
+	if paddingSize < 0 || paddingSize > maxUDPPayloadSize {
+		return fmt.Errorf("udp_padding_size must be between 0 and %d", maxUDPPayloadSize)
+	}
+	if paddingSize > 0 && !common.Contains(shadowaead_2022.List, o.Method) {
+		return fmt.Errorf("UDP padding requires a Shadowsocks 2022 method")
+	}
+	if paddingSize > 0 && len(o.Destinations) > 0 {
+		return fmt.Errorf("UDP padding requires a Shadowsocks server inbound without relay destinations")
+	}
+	if o.Method == "2022-blake3-chacha20-poly1305" && (o.Managed || len(o.Users) > 0) {
+		return fmt.Errorf("Shadowsocks 2022 ChaCha20 uses a single inbound password")
 	}
 	return nil
 }
@@ -57,7 +76,8 @@ func newInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 	if err := options.Validate(); err != nil {
 		return nil, err
 	}
-	if !options.UDPPadding1510 {
+	paddingSize := options.udpPaddingSize()
+	if paddingSize == 0 {
 		return upstream.NewInbound(ctx, router, logger, tag, options.ShadowsocksInboundOptions)
 	}
 	if options.Managed && len(options.Users) > 0 {
@@ -97,7 +117,7 @@ func newInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 		if err != nil {
 			return nil, err
 		}
-		service.SetUDPPayloadSize(udpPayloadSize)
+		service.SetUDPPayloadSize(paddingSize)
 		h.service = service
 		return h, nil
 	}
@@ -105,7 +125,7 @@ func newInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 	if err != nil {
 		return nil, err
 	}
-	service.SetUDPPayloadSize(udpPayloadSize)
+	service.SetUDPPayloadSize(paddingSize)
 	h.service = service
 	multi := &paddedMultiInbound{paddedInbound: h, service: service}
 	if len(options.Users) > 0 {

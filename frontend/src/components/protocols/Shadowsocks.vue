@@ -30,7 +30,7 @@
         <UoT :data="data" />
       </v-col>
       <v-col
-        v-if="direction == 'in'"
+        v-if="direction == 'in' && data.method !== shadowsocks2022ChaCha20"
         cols="12"
         sm="6"
         md="4"
@@ -43,15 +43,20 @@
         />
       </v-col>
       <v-col
-        v-if="direction === 'in' && data.method === udpPaddingMethod"
+        v-if="direction === 'in' && data.method.startsWith('2022-')"
         cols="12"
         sm="6"
       >
-        <v-switch
-          v-model="data.udp_padding_1510"
-          color="primary"
-          :label="$t('in.ssUdpPadding1510')"
-          hide-details
+        <v-text-field
+          :model-value="data.udp_padding_size ?? (data.udp_padding_1510 ? 1510 : 0)"
+          type="number"
+          min="0"
+          :max="maxShadowsocksUDPPaddingSize"
+          step="1"
+          :label="$t('in.ssUdpPaddingSize')"
+          :hint="$t('in.ssUdpPaddingHint')"
+          persistent-hint
+          @update:model-value="setUDPPaddingSize"
         />
       </v-col>
     </v-row>
@@ -102,7 +107,7 @@ import { computed } from 'vue'
 import Network from '@/components/Network.vue'
 import UoT from '@/components/UoT.vue'
 import RandomUtil from '@/plugins/randomUtil'
-import { Inbound } from '@/types/inbounds'
+import { Inbound, maxShadowsocksUDPPaddingSize, shadowsocks2022ChaCha20 } from '@/types/inbounds'
 import { Outbound } from '@/types/outbounds'
 
 // One form serves both directions, so it takes the widest shape either side
@@ -113,6 +118,7 @@ interface ShadowsocksData {
   password?: string
   managed?: boolean
   udp_padding_1510?: boolean
+  udp_padding_size?: number
   plugin?: string
   plugin_opts?: string
 }
@@ -130,7 +136,7 @@ defineProps<{
   direction: 'in' | 'out'
 }>()
 
-const udpPaddingMethod = '2022-blake3-aes-128-gcm'
+const aes128Method = '2022-blake3-aes-128-gcm'
 
 const ssMethods = [
   "none",
@@ -139,17 +145,26 @@ const ssMethods = [
   "aes-256-gcm",
   "chacha20-ietf-poly1305",
   "xchacha20-ietf-poly1305",
-  udpPaddingMethod,
+  aes128Method,
   "2022-blake3-aes-256-gcm",
-  "2022-blake3-chacha20-poly1305"
+  shadowsocks2022ChaCha20
 ]
 
+function setUDPPaddingSize(value: string | number | null) {
+  data.value.udp_padding_size = Number(value)
+  delete data.value.udp_padding_1510
+}
+
 function changeMethod(ssMethod :string) {
-  if (ssMethod !== udpPaddingMethod) {
+  if (!ssMethod.startsWith('2022-')) {
     delete data.value.udp_padding_1510
+    delete data.value.udp_padding_size
+  }
+  if (ssMethod === shadowsocks2022ChaCha20) {
+    delete data.value.managed
   }
   if (ssMethod.startsWith('2022')) {
-    data.value.password = ssMethod === udpPaddingMethod ? RandomUtil.randomShadowsocksPassword(16) : RandomUtil.randomShadowsocksPassword(32)
+    data.value.password = ssMethod === aes128Method ? RandomUtil.randomShadowsocksPassword(16) : RandomUtil.randomShadowsocksPassword(32)
   } else if (ssMethod == 'none') {
     delete data.value.password
   } else {

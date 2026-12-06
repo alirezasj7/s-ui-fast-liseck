@@ -268,30 +268,36 @@ describe('WgPeer with a peer the key store does not know', () => {
 })
 
 describe('Shadowsocks UDP padding form', () => {
-  it('shows the switch only for AES-128 Shadowsocks 2022 inbounds and writes through to the form', async () => {
+  it('restores the legacy size and edits padding only for Shadowsocks 2022 inbounds', async () => {
     const component = (await import('./protocols/Shadowsocks.vue')).default
     const data = reactive<Shadowsocks>({
       id: 1, type: 'shadowsocks', tag: 'ss-in', tls_id: 0, listen: '127.0.0.1', listen_port: 20220,
-      method: '2022-blake3-aes-128-gcm', password: 'seed',
+      method: '2022-blake3-aes-128-gcm', password: 'seed', udp_padding_1510: true,
     })
     const wrapper = mount(component, { props: { direction: 'in', data }, global: { plugins: [vuetify, i18n] } })
-    const padding = () => wrapper.findAllComponents(vuetifyComponents.VSwitch)
-      .find(control => control.props('label') === i18n.global.t('in.ssUdpPadding1510'))
+    const padding = () => wrapper.find('input[type="number"]')
 
-    expect(padding()?.find('input').element.checked).toBe(false)
-    await padding()?.find('input').setValue(true)
-    expect(data.udp_padding_1510).toBe(true)
+    expect((padding().element as HTMLInputElement).value).toBe('1510')
+    await padding().setValue('1400')
+    expect(data.udp_padding_size).toBe(1400)
+    expect(data.udp_padding_1510).toBeUndefined()
 
     await wrapper.setProps({ direction: 'out' })
-    expect(padding()).toBeUndefined()
+    expect(padding().exists()).toBe(false)
     await wrapper.setProps({ direction: 'in' })
     const methods = wrapper.findAllComponents(vuetifyComponents.VSelect)
       .find(control => control.props('label') === i18n.global.t('in.ssMethod'))
     expect(methods).toBeDefined()
     methods?.vm.$emit('update:modelValue', '2022-blake3-aes-256-gcm')
     await wrapper.vm.$nextTick()
-    expect(padding()).toBeUndefined()
-    expect(data.udp_padding_1510).toBeUndefined()
+    expect((padding().element as HTMLInputElement).value).toBe('1400')
+    methods?.vm.$emit('update:modelValue', '2022-blake3-chacha20-poly1305')
+    await wrapper.vm.$nextTick()
+    expect(padding().exists()).toBe(true)
+    methods?.vm.$emit('update:modelValue', 'aes-128-gcm')
+    await wrapper.vm.$nextTick()
+    expect(padding().exists()).toBe(false)
+    expect(data.udp_padding_size).toBeUndefined()
     wrapper.unmount()
   })
 })

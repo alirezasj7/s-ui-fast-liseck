@@ -2,8 +2,50 @@ package util
 
 import (
 	"encoding/base64"
+	"encoding/json"
+	"net/url"
+	"strings"
 	"testing"
 )
+
+func TestShadowsocks2022ExportAndCachedLinks(t *testing.T) {
+	const method = "2022-blake3-aes-128-gcm"
+	const serverKey = "server+key/=="
+	const clientKey = "client/key+=="
+	wantPassword := serverKey + ":" + clientKey
+	addresses := []map[string]interface{}{
+		{"server": "vpn.example.com", "server_port": float64(24443), "remark": "SS 2022"},
+	}
+	client := map[string]map[string]interface{}{"shadowsocks16": {"password": clientKey}}
+	links := shadowsocksLink(client, map[string]interface{}{"method": method, "password": serverKey}, addresses)
+	if len(links) != 1 || !strings.HasPrefix(links[0], "ss://"+method+":server%2Bkey%2F%3D%3D%3Aclient%2Fkey%2B%3D%3D@") {
+		t.Fatal("2022 credentials were not exported as SIP002 percent-encoded userinfo")
+	}
+	got, _, err := GetOutbound(links[0], 0)
+	if err != nil || (*got)["password"] != wantPassword {
+		t.Fatal("2022 link did not round-trip with the same keys")
+	}
+	old := "ss://" + base64.RawURLEncoding.EncodeToString([]byte(method+":"+wantPassword)) + "@vpn.example.com:24443#SS%202022"
+	raw, err := json.Marshal([]map[string]string{{"type": "local", "uri": old}, {"type": "external", "uri": old}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded []map[string]string
+	if err := json.Unmarshal(NormalizeLocalShadowsocks2022Links(raw), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded[0]["uri"] != links[0] || decoded[1]["uri"] != old {
+		t.Fatal("cached link normalization did not preserve its intended scope")
+	}
+	chacha := shadowsocksLink(nil, map[string]interface{}{"method": Shadowsocks2022ChaCha20, "password": serverKey}, addresses)
+	u, err := url.Parse(chacha[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if key, _ := u.User.Password(); key != serverKey {
+		t.Fatal("ChaCha20 link should contain a single inbound key")
+	}
+}
 
 // Shadowsocks links come base64-encoded in several flavours; strict standard
 // decoding rejected most of them and the node vanished from Clash output,

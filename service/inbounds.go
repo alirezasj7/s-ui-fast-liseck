@@ -320,6 +320,10 @@ func (s *InboundService) fetchUsers(db *gorm.DB, inboundType string, condition s
 	}
 	if inboundType == "shadowsocks" {
 		method, _ := inbound["method"].(string)
+		// The ChaCha20 edition has a single key and no identity header.
+		if method == util.Shadowsocks2022ChaCha20 {
+			return nil, nil
+		}
 		inboundType = util.ShadowsocksClientConfigKey(method)
 	}
 

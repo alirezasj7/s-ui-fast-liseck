@@ -23,10 +23,15 @@ func TestSS2022UDPPaddingRoundTrip(t *testing.T) {
 	s := enableTestService(t)
 	serverKey := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 16))
 	userKey := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{2}, 16))
+	key32 := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{3}, 32))
+	methods := map[string]string{
+		"aes256": "2022-blake3-aes-256-gcm",
+		"chacha": "2022-blake3-chacha20-poly1305",
+	}
 
 	ports := make(map[string]int)
 	var reservations []net.Listener
-	for _, tag := range []string{"single", "multi", "default"} {
+	for _, tag := range []string{"single", "multi", "default", "aes256", "chacha"} {
 		// Reserve distinct ports until all listeners have been picked.
 		reservation, err := net.Listen("tcp4", "127.0.0.1:0")
 		if err != nil {
@@ -37,15 +42,21 @@ func TestSS2022UDPPaddingRoundTrip(t *testing.T) {
 		ports[tag] = reservation.Addr().(*net.TCPAddr).Port
 	}
 	db := database.GetDB()
-	configFor := func(tag string, id uint, padding *bool) string {
+	configFor := func(tag string, id uint, padding any) string {
 		t.Helper()
 		data := map[string]any{
 			"id": id, "tag": tag, "type": "shadowsocks",
 			"listen": "127.0.0.1", "listen_port": ports[tag],
 			"method": ss2022Method, "password": serverKey,
 		}
-		if padding != nil {
-			data["udp_padding_1510"] = *padding
+		if method, ok := methods[tag]; ok {
+			data["method"], data["password"] = method, key32
+		}
+		switch size := padding.(type) {
+		case bool:
+			data["udp_padding_1510"] = size
+		case int:
+			data["udp_padding_size"] = size
 		}
 		raw, err := json.Marshal(data)
 		if err != nil {
@@ -61,7 +72,7 @@ func TestSS2022UDPPaddingRoundTrip(t *testing.T) {
 		}
 		return inbound.Id
 	}
-	checkLoaded := func(tag string, want bool) {
+	checkLoaded := func(tag, field string, want any) {
 		t.Helper()
 		// The detail API uses this exact service method to reload the edit form.
 		rows, err := s.Get(strconv.FormatUint(uint64(idFor(tag)), 10))
@@ -71,19 +82,21 @@ func TestSS2022UDPPaddingRoundTrip(t *testing.T) {
 		if len(*rows) != 1 {
 			t.Fatalf("loaded %d inbounds for %s", len(*rows), tag)
 		}
-		got, _ := (*rows)[0]["udp_padding_1510"].(bool)
+		got := (*rows)[0][field]
 		if got != want {
-			t.Fatalf("%s restored padding = %t, want %t", tag, got, want)
+			t.Fatalf("%s restored padding = %v, want %v", tag, got, want)
 		}
 	}
-	saveInbound(t, s, "new", configFor("single", 0, new(true)))
+	saveInbound(t, s, "new", configFor("single", 0, true))
 	saveInbound(t, s, "new", configFor("multi", 0, nil))
 	saveInbound(t, s, "new", configFor("default", 0, nil))
-	checkLoaded("single", true)
-	checkLoaded("multi", false)
-	saveInbound(t, s, "edit", configFor("multi", idFor("multi"), new(true)))
-	checkLoaded("multi", true)
-	checkLoaded("default", false)
+	saveInbound(t, s, "new", configFor("aes256", 0, 1600))
+	saveInbound(t, s, "new", configFor("chacha", 0, 1300))
+	checkLoaded("single", "udp_padding_1510", true)
+	checkLoaded("multi", "udp_padding_size", nil)
+	saveInbound(t, s, "edit", configFor("multi", idFor("multi"), 1400))
+	checkLoaded("multi", "udp_padding_size", float64(1400))
+	checkLoaded("default", "udp_padding_size", nil)
 
 	client := model.Client{
 		Name: "ss-padding-user", Enable: true,
@@ -108,9 +121,9 @@ func TestSS2022UDPPaddingRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	db = database.GetDB()
-	checkLoaded("single", true)
-	checkLoaded("multi", true)
-	checkLoaded("default", false)
+	checkLoaded("single", "udp_padding_1510", true)
+	checkLoaded("multi", "udp_padding_size", float64(1400))
+	checkLoaded("default", "udp_padding_size", nil)
 
 	udpEcho, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
@@ -143,7 +156,11 @@ func TestSS2022UDPPaddingRoundTrip(t *testing.T) {
 	message := bytes.Repeat([]byte{0x24}, 64)
 	checkUDP := func(tag, password string, size int) {
 		t.Helper()
-		clientMethod, err := shadowaead_2022.NewWithPassword(ss2022Method, password, nil)
+		method := methods[tag]
+		if method == "" {
+			method = ss2022Method
+		}
+		clientMethod, err := shadowaead_2022.NewWithPassword(method, password, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -173,8 +190,10 @@ func TestSS2022UDPPaddingRoundTrip(t *testing.T) {
 	}
 	const originalSize = 64 + 16 + 19 + 7 + 16 // message, separate header, fixed header, IPv4 address, GCM tag
 	checkUDP("single", serverKey, 1510)
-	checkUDP("multi", serverKey+":"+userKey, 1510)
+	checkUDP("multi", serverKey+":"+userKey, 1400)
 	checkUDP("default", serverKey, originalSize)
+	checkUDP("aes256", key32, 1600)
+	checkUDP("chacha", key32, 1300)
 
 	sessions := corePtr.GetInstance().SessionTracker().Sessions()
 	tracked := false
@@ -222,9 +241,9 @@ func TestSS2022UDPPaddingRoundTrip(t *testing.T) {
 	}
 
 	// Edit while the panel core is live, then verify both persistence and the new socket.
-	saveInbound(t, s, "edit", configFor("single", idFor("single"), new(false)))
-	checkLoaded("single", false)
-	checkLoaded("multi", true)
+	saveInbound(t, s, "edit", configFor("single", idFor("single"), 0))
+	checkLoaded("single", "udp_padding_size", float64(0))
+	checkLoaded("multi", "udp_padding_size", float64(1400))
 	checkUDP("single", serverKey, originalSize)
 }
 

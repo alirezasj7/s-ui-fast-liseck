@@ -210,7 +210,7 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 			proxy["type"] = "ss"
 			proxy["cipher"] = obMap["method"]
 			proxy["password"] = obMap["password"]
-			if network, ok := obMap["network"].(string); ok && network != "tcp" {
+			if network, _ := obMap["network"].(string); network != "tcp" {
 				proxy["udp"] = true
 			}
 			if uot, ok := obMap["udp_over_tcp"].(bool); ok && uot {

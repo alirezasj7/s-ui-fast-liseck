@@ -286,7 +286,7 @@
 
 <script lang="ts">
 import { PropType } from 'vue'
-import { InTypes, createInbound, Addr, ShadowTLS } from '@/types/inbounds'
+import { InTypes, createInbound, Addr, ShadowTLS, Shadowsocks as ShadowsocksInbound, maxShadowsocksUDPPaddingSize, shadowsocks2022ChaCha20 } from '@/types/inbounds'
 import { tls } from '@/types/tls'
 import DocLink from '@/components/DocLink.vue'
 import RandomUtil from '@/plugins/randomUtil'
@@ -382,6 +382,10 @@ export default {
       if (this.inbound == undefined) return false
       if (this.inbound.tag == "") return false
       if (!Number.isInteger(this.inbound.listen_port) || this.inbound.listen_port > 65535 || this.inbound.listen_port < 1) return false
+      if (this.inbound.type === InTypes.Shadowsocks) {
+        const size = (this.inbound as ShadowsocksInbound).udp_padding_size ?? 0
+        if (!Number.isInteger(size) || size < 0 || size > maxShadowsocksUDPPaddingSize) return false
+      }
       if (this.OnlyTLS.includes(this.inbound.type) && this.inbound.tls_id == 0) return false
       return true
     },
@@ -391,6 +395,7 @@ export default {
     hasUser() {
       if (this.$props.id > 0) return false
       if (!this.inboundWithUsers.includes(this.inbound.type)) return false
+      if (this.inbound.type === InTypes.Shadowsocks && (this.inbound as ShadowsocksInbound).method === shadowsocks2022ChaCha20) return false
       if (this.inbound.type == InTypes.ShadowTLS && (<ShadowTLS>this.inbound).version < 3 ) return false
       // `managed` is set by the backend on inbounds it owns; not part of the type.
       if ((this.inbound as { managed?: boolean }).managed) return false

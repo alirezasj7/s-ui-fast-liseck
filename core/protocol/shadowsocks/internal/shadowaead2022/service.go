@@ -577,9 +577,6 @@ func (w *serverPacketWriter) WritePacket(buffer *buf.Buffer, destination M.Socks
 }
 
 func (w *serverPacketWriter) FrontHeadroom() int {
-	if w.udpPayloadSize > 0 {
-		return w.udpPayloadSize - shadowaead.Overhead
-	}
 	var hdrLen int
 	if w.udpCipher != nil {
 		hdrLen = PacketNonceSize
@@ -591,6 +588,11 @@ func (w *serverPacketWriter) FrontHeadroom() int {
 	hdrLen += 2  // padding length
 	hdrLen += MaxPaddingLength
 	hdrLen += M.MaxSocksaddrLength
+	if w.udpPayloadSize > 0 {
+		// Retain room for a full read in the route's default UDP buffer.
+		// WritePacket allocates a larger buffer when a reply needs it.
+		return max(hdrLen-MaxPaddingLength, min(w.udpPayloadSize, 1510)-shadowaead.Overhead)
+	}
 	return hdrLen
 }
 

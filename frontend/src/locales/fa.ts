@@ -68,7 +68,7 @@ export default {
     settings: "پیکربندی",
   },
   main: {
-    ss2022Setup: 'برای فعال‌کردن پدینگ UDP تا ۱۵۱۰ بایت، یک ورودی Shadowsocks را باز کنید و روش 2022-blake3-aes-128-gcm را انتخاب کنید.',
+    ss2022Setup: 'برای تعیین اندازهٔ پاسخ‌های پدینگ‌شدهٔ UDP، یک ورودی Shadowsocks باز کنید و یکی از روش‌های 2022 را انتخاب کنید.',
     tiles: "کاشی‌ها",
     gauges: "سنجش‌ها",
     charts: "نمودارها",
@@ -536,7 +536,8 @@ export default {
     port: "پورت",
     ssMethod: "روش",
     ssManageable: "قابل مدیریت",
-    ssUdpPadding1510: "پدینگ UDP تا ۱۵۱۰ بایت",
+    ssUdpPaddingSize: "اندازهٔ پاسخ UDP (بایت)",
+    ssUdpPaddingHint: "۰ پدینگ را خاموش می‌کند. پاسخ‌های بزرگ‌تر با اندازهٔ اصلی ارسال می‌شوند.",
     sSide: "سمت سرور",
     cSide: "سمت کاربر",
     multiDomain: "دامنه چندگانه",

@@ -39,6 +39,7 @@ func (s *SubService) getSubs(subId string, transform func([]string) []string) (*
 	if err != nil {
 		return nil, nil, err
 	}
+	links = util.NormalizeLocalShadowsocks2022Links(links)
 	linksArray := s.LinkService.GetLinks(&links, "all", clientInfo)
 	if transform != nil {
 		linksArray = transform(linksArray)

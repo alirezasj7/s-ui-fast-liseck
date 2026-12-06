@@ -194,19 +194,10 @@ func shadowsocksLink(
 	inbound map[string]interface{},
 	addrs []map[string]interface{}) []string {
 
-	var userPass []string
 	method, _ := inbound["method"].(string)
-	if strings.HasPrefix(method, "2022") {
-		inbPass, _ := inbound["password"].(string)
-		userPass = append(userPass, inbPass)
-	}
-	var pass string
-	pass, _ = userConfig[ShadowsocksClientConfigKey(method)]["password"].(string)
-	userPass = append(userPass, pass)
-
-	// SIP002 specifies base64url without padding for the userinfo. Standard
-	// base64 emits + / and =, which several clients reject outright.
-	userInfo := base64.RawURLEncoding.EncodeToString([]byte(method + ":" + strings.Join(userPass, ":")))
+	inboundPassword, _ := inbound["password"].(string)
+	clientPassword, _ := userConfig[ShadowsocksClientConfigKey(method)]["password"].(string)
+	password := ShadowsocksClientPassword(method, inboundPassword, clientPassword)
 
 	var plugin, pluginOpts string
 	if raw, ok := inbound["out_json"].(json.RawMessage); ok {
@@ -236,8 +227,13 @@ func shadowsocksLink(
 			Fragment: stringOr(addr["remark"], ""),
 		}
 		u.RawQuery = encodeParams(params)
+		if strings.HasPrefix(method, "2022-") {
+			links = append(links, shadowsocks2022URI(u, method, password))
+			continue
+		}
 		// url.URL would re-escape a pre-encoded userinfo, so the SIP002 blob
 		// is spliced in after the scheme.
+		userInfo := base64.RawURLEncoding.EncodeToString([]byte(method + ":" + password))
 		links = append(links, strings.Replace(u.String(), "ss://", "ss://"+userInfo+"@", 1))
 	}
 	return links

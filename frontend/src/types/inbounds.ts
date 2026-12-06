@@ -82,10 +82,13 @@ export interface Direct extends InboundBasics {
 export type Mixed = InboundBasics
 export type SOCKS = InboundBasics
 export type HTTP = InboundBasics
+export const maxShadowsocksUDPPaddingSize = 65507
+export const shadowsocks2022ChaCha20 = '2022-blake3-chacha20-poly1305'
 export interface Shadowsocks extends InboundBasics {
   method: string
   password: string
   udp_padding_1510?: boolean
+  udp_padding_size?: number
   network?: "udp" | "tcp"
   multiplex?: iMultiplex
   managed?: boolean
@@ -252,7 +255,7 @@ const defaultValues: Record<InType, Inbound> = {
   mixed: <Mixed>{ type: InTypes.Mixed },
   socks: <SOCKS>{ type: InTypes.SOCKS },
   http: <HTTP>{ type: InTypes.HTTP, tls_id: 0 },
-  shadowsocks: <Shadowsocks>{ type: InTypes.Shadowsocks, method: 'none', udp_padding_1510: false },
+  shadowsocks: <Shadowsocks>{ type: InTypes.Shadowsocks, method: 'none' },
   "fast-liseck": <InboundBasics>{ type: InTypes.FastLiseck, listen_port: 9091, kernel_routing: false },
   snell: <Snell>{ type: InTypes.Snell, version: 6 },
   vmess: <VMess>{ type: InTypes.VMess, tls_id: 0, transport: {} },

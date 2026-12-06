@@ -32,6 +32,9 @@ func (s *ClientService) getById(id string) (*[]model.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	for i := range client {
+		client[i].Links = util.NormalizeLocalShadowsocks2022Links(client[i].Links)
+	}
 
 	return &client, nil
 }

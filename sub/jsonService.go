@@ -3,7 +3,6 @@ package sub
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
@@ -165,17 +164,13 @@ func (j *JsonService) getOutbounds(clientConfig json.RawMessage, inbounds []*mod
 
 		// Shadowsocks
 		if protocol == "shadowsocks" {
-			var userPass []string
 			var inbOptions map[string]interface{}
 			err = json.Unmarshal(inData.Options, &inbOptions)
 			if err != nil {
 				return nil, nil, err
 			}
 			method, _ := inbOptions["method"].(string)
-			if strings.HasPrefix(method, "2022") {
-				inbPass, _ := inbOptions["password"].(string)
-				userPass = append(userPass, inbPass)
-			}
+			inboundPassword, _ := inbOptions["password"].(string)
 			// Two assertions chained: when the first fails it yields a nil
 			// map, and indexing that is fine, but the shape is worth reading
 			// in one step rather than trusting the chain.
@@ -183,8 +178,7 @@ func (j *JsonService) getOutbounds(clientConfig json.RawMessage, inbounds []*mod
 			if cfg, ok := configs[util.ShadowsocksClientConfigKey(method)].(map[string]interface{}); ok {
 				pass, _ = cfg["password"].(string)
 			}
-			userPass = append(userPass, pass)
-			outbound["password"] = strings.Join(userPass, ":")
+			outbound["password"] = util.ShadowsocksClientPassword(method, inboundPassword, pass)
 		} else { // Other protocols
 			config, _ := configs[protocol].(map[string]interface{})
 			for key, value := range config {

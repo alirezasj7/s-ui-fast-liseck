@@ -188,6 +188,11 @@ func shadowsocksOut(out *map[string]interface{}, inbound map[string]interface{})
 	if method, ok := inbound["method"].(string); ok {
 		(*out)["method"] = method
 	}
+	if network, ok := inbound["network"].(string); ok && network != "" {
+		(*out)["network"] = network
+	} else {
+		delete(*out, "network")
+	}
 }
 
 func shadowTlsOut(out *map[string]interface{}, inbound map[string]interface{}) {
