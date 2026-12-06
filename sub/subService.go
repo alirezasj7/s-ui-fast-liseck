@@ -60,7 +60,7 @@ func (s *SubService) getSubs(subId string, transform func([]string) []string) (*
 // stored on the client so that enabling the inbound again brings them back.
 func dropDisabledLinks(raw json.RawMessage) (json.RawMessage, error) {
 	var disabled []string
-	err := database.GetDB().Model(model.Inbound{}).Where("enable = ?", false).Pluck("tag", &disabled).Error
+	err := database.GetDB().Model(model.Inbound{}).Where("enable = ? OR type = ?", false, "hysteria").Pluck("tag", &disabled).Error
 	if err != nil || len(disabled) == 0 {
 		return raw, err
 	}

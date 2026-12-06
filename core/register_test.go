@@ -23,7 +23,7 @@ func TestInboundRegistry(t *testing.T) {
 	assertRegistered(t, "inbound", InboundRegistry().OptionTypes(),
 		// carried over from 1.13
 		C.TypeMixed, C.TypeSOCKS, C.TypeHTTP, C.TypeShadowsocks, C.TypeVMess,
-		C.TypeTrojan, C.TypeVLESS, C.TypeAnyTLS, C.TypeHysteria, C.TypeHysteria2,
+		C.TypeTrojan, C.TypeVLESS, C.TypeAnyTLS, C.TypeHysteria2,
 		C.TypeTUIC, C.TypeShadowTLS, C.TypeNaive, C.TypeTun, C.TypeDirect,
 		// new in 1.14
 		C.TypeSnell, C.TypeCloudflared,

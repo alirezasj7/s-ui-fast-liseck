@@ -79,6 +79,9 @@ func LinkGenerator(clientConfig json.RawMessage, i *model.Inbound, hostname stri
 	}
 
 	for index := range Addrs {
+		if port, _ := Addrs[index]["server_port"].(float64); port == 0 {
+			Addrs[index]["server_port"] = (*inbound)["listen_port"]
+		}
 		if server, ok := Addrs[index]["server"].(string); ok {
 			Addrs[index]["server"] = NormalizeHost(server)
 		}

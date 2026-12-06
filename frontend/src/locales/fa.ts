@@ -68,7 +68,6 @@ export default {
     settings: "پیکربندی",
   },
   main: {
-    ss2022Setup: 'برای تعیین اندازهٔ پاسخ‌های پدینگ‌شدهٔ UDP، یک ورودی Shadowsocks باز کنید و یکی از روش‌های 2022 را انتخاب کنید.',
     tiles: "کاشی‌ها",
     gauges: "سنجش‌ها",
     charts: "نمودارها",
@@ -536,6 +535,8 @@ export default {
     port: "پورت",
     ssMethod: "روش",
     ssManageable: "قابل مدیریت",
+    publicPort: "پورت عمومی",
+    publicPortHint: "اگر خالی باشد، کانفیگ از پورت ورودی استفاده می‌کند.",
     ssUdpPaddingSize: "اندازهٔ پاسخ UDP (بایت)",
     ssUdpPaddingHint: "۰ پدینگ را خاموش می‌کند. پاسخ‌های بزرگ‌تر با اندازهٔ اصلی ارسال می‌شوند.",
     sSide: "سمت سرور",

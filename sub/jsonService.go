@@ -122,7 +122,7 @@ func (j *JsonService) getData(subId string) (*model.Client, []*model.Inbound, er
 		return nil, nil, err
 	}
 	var inbounds []*model.Inbound
-	err = db.Model(model.Inbound{}).Preload("Tls").Where("id in ? AND enable = ?", clientInbounds, true).Find(&inbounds).Error
+	err = db.Model(model.Inbound{}).Preload("Tls").Where("id in ? AND enable = ? AND type <> ?", clientInbounds, true, "hysteria").Find(&inbounds).Error
 	if err != nil {
 		return nil, nil, err
 	}
@@ -230,8 +230,9 @@ func (j *JsonService) getOutbounds(clientConfig json.RawMessage, inbounds []*mod
 				// Change and push copied config
 				server, _ := addr["server"].(string)
 				newOut["server"] = util.NormalizeHost(server)
-				port, _ := addr["server_port"].(float64)
-				newOut["server_port"] = int(port)
+				if port, _ := addr["server_port"].(float64); port != 0 {
+					newOut["server_port"] = int(port)
+				}
 
 				// Override TLS
 				if addrTls, ok := addr["tls"].(map[string]interface{}); ok {

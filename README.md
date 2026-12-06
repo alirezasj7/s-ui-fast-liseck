@@ -1,6 +1,6 @@
 # S-UI Fast Liseck
 
-A Linux control panel based on [S-UI](https://github.com/alireza0/s-ui) and sing-box. It supports Fast Liseck WireGuard, Shadowsocks, Hysteria 1/2, AnyTLS and Snell 6, with S-UI client management, routing, subscriptions and traffic accounting.
+A Linux control panel based on [S-UI](https://github.com/alireza0/s-ui) and sing-box. It supports Fast Liseck WireGuard, Shadowsocks, Hysteria 2, AnyTLS and Snell 6, with S-UI client management, routing, subscriptions and traffic accounting.
 
 [Download the latest Linux release](https://github.com/alirezasj7/s-ui-fast-liseck/releases/latest) · [Install or upgrade](#install-on-linux) · [Set up Shadowsocks 2022](#shadowsocks-2022-udp-padding)
 
@@ -20,11 +20,11 @@ For an existing Fast Liseck installation, back up the panel database and use the
 
 1. Open **Inbounds → Add → Shadowsocks** or edit an existing Shadowsocks inbound. Choose a **Shadowsocks 2022** method and set the listen port.
 2. Set **UDP reply size (bytes)** and save. Enter **0** to disable padding, **1400** to keep a padded IPv4 reply below a 1500-byte MTU, or **1510** to reproduce the earlier fixed size. An inbound with the old switch enabled still uses 1510 until you edit its size. AES-128 and AES-256 support individual client credentials. The 2022 ChaCha20 method uses a single inbound key.
-3. Allow UDP on the listen port. If the server uses port forwarding, forward the public UDP port to the inbound listen port and use the public port in the client configuration.
+3. Use any available listen port from 1 to 65535 and allow the required TCP and UDP traffic. On a server with port forwarding, set **Public port** under **Client side** to the forwarded port. Leaving it blank makes exported configurations follow the listen port.
 
 The target includes the Shadowsocks headers and authentication tag. Replies already above the target retain their original size. The inbound's UDP socket permits fragmentation where the path MTU requires it. The numeric field uses [SIP022 padding](https://shadowsocks.org/doc/sip022.html#_3-2-3-main-header), which is specific to Shadowsocks 2022. TCP uses its standard framing.
 
-If a port accepts the connection and the client still gets a failed ping or HTTP error, check the effective outbound in the panel logs. A **Rules** entry can route only that inbound to a working **Direct** outbound while keeping the default route for other inbounds.
+Shadowsocks follows the panel's routing rules and default outbound. If a port accepts the connection and the client still gets a failed ping or HTTP error, check the effective outbound in the panel logs. For WARP, test an HTTPS endpoint such as `https://www.gstatic.com/generate_204`.
 
 ## Add a Fast Liseck user
 

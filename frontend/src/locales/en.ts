@@ -68,7 +68,6 @@ export default {
     settings: "Settings",
   },
   main: {
-    ss2022Setup: 'Open a Shadowsocks inbound and choose a 2022 method to set the size of padded UDP replies.',
     tiles: "Tiles",
     gauges: "Gauges",
     charts: "Charts",
@@ -536,6 +535,8 @@ export default {
     port: "Port",
     ssMethod: "Method",
     ssManageable: "Manageable",
+    publicPort: "Public port",
+    publicPortHint: "Leave blank to use the listen port.",
     ssUdpPaddingSize: "UDP reply size (bytes)",
     ssUdpPaddingHint: "Use 0 to disable padding. Large replies keep their original size.",
     sSide: "Server Side",

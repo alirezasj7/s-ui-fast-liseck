@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/alireza0/s-ui/database/model"
 )
 
 func TestShadowsocks2022ExportAndCachedLinks(t *testing.T) {
@@ -44,6 +46,17 @@ func TestShadowsocks2022ExportAndCachedLinks(t *testing.T) {
 	}
 	if key, _ := u.User.Password(); key != serverKey {
 		t.Fatal("ChaCha20 link should contain a single inbound key")
+	}
+}
+
+func TestInboundPortChangeUpdatesOnlyAddressWithoutOverride(t *testing.T) {
+	inbound := &model.Inbound{
+		Type: "shadowsocks", Tag: "ss", Addrs: json.RawMessage(`[{"server":"vpn.example.com"},{"server":"nat.example.com","server_port":44444}]`),
+		Options: json.RawMessage(`{"listen_port":31999,"method":"2022-blake3-aes-128-gcm","password":"server-key"}`),
+	}
+	links := LinkGenerator(json.RawMessage(`{"shadowsocks16":{"password":"client-key"}}`), inbound, "vpn.example.com", "")
+	if len(links) != 2 || !strings.Contains(links[0], "@vpn.example.com:31999#") || !strings.Contains(links[1], "@nat.example.com:44444#") {
+		t.Fatal("export must inherit the listen port and preserve an explicit public port")
 	}
 }
 

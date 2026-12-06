@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -62,7 +63,7 @@ func (s *InboundService) GetAll() (*[]map[string]interface{}, error) {
 			"id":     inbound.Id,
 			"type":   inbound.Type,
 			"tag":    inbound.Tag,
-			"enable": inbound.Enable,
+			"enable": inbound.Enable && inbound.Type != "hysteria",
 			"tls_id": inbound.TlsId,
 		}
 		if inbound.Options != nil {
@@ -118,6 +119,21 @@ func (s *InboundService) Save(tx *gorm.DB, act string, data json.RawMessage, ini
 		if !supportedInbound(inbound.Type) {
 			return fmt.Errorf("unsupported inbound: %s", inbound.Type)
 		}
+		var listen struct {
+			Port uint16 `json:"listen_port"`
+		}
+		if err = json.Unmarshal(inbound.Options, &listen); err != nil {
+			return err
+		}
+		if listen.Port == 0 {
+			return errors.New("listen port must be between 1 and 65535")
+		}
+		var addresses []struct {
+			Port uint16 `json:"server_port"`
+		}
+		if err = json.Unmarshal(inbound.Addrs, &addresses); err != nil {
+			return fmt.Errorf("invalid public port: %w", err)
+		}
 		if inbound.Type == fastliseck.Type {
 			if err = prepareFastLiseck(tx, &inbound, hostname); err != nil {
 				return err
@@ -147,45 +163,29 @@ func (s *InboundService) Save(tx *gorm.DB, act string, data json.RawMessage, ini
 				return err
 			}
 		}
-		var oldTag string
+		var previous model.Inbound
 		if act == "edit" {
-			err = tx.Model(model.Inbound{}).Select("tag").Where("id = ?", inbound.Id).Find(&oldTag).Error
+			if inbound.Id == 0 {
+				return errors.New("inbound ID is required for an edit")
+			}
+			err = tx.Preload("Tls").First(&previous, inbound.Id).Error
 			if err != nil {
 				return err
 			}
 		}
 
-		if corePtr.IsRunning() {
-			if act == "edit" {
-				err = corePtr.RemoveInbound(oldTag)
-				if err != nil && err != os.ErrInvalid {
-					return err
-				}
-				// Removing the listener leaves accepted connections open
-				if box := corePtr.GetInstance(); box != nil && !inbound.Enable {
-					box.SessionTracker().CloseByInbound(oldTag)
-				}
+		lifecycleMu.Lock()
+		defer lifecycleMu.Unlock()
+		box := corePtr.GetInstance()
+		var previousConfig []byte
+		if box != nil && previous.Enable && supportedInbound(previous.Type) {
+			previousConfig, err = previous.MarshalJSON()
+			if err != nil {
+				return err
 			}
-
-			if inbound.Enable {
-				inboundConfig, err := inbound.MarshalJSON()
-				if err != nil {
-					return err
-				}
-
-				if act == "edit" {
-					inboundConfig, err = s.addUsers(tx, inboundConfig, inbound.Id, inbound.Type)
-				} else {
-					inboundConfig, err = s.initUsers(tx, inboundConfig, initUserIds, inbound.Type)
-				}
-				if err != nil {
-					return err
-				}
-
-				err = corePtr.AddInbound(inboundConfig)
-				if err != nil {
-					return err
-				}
+			previousConfig, err = s.addUsers(tx, previousConfig, previous.Id, previous.Type)
+			if err != nil {
+				return err
 			}
 		}
 
@@ -212,10 +212,44 @@ func (s *InboundService) Save(tx *gorm.DB, act string, data json.RawMessage, ini
 		case "new":
 			err = s.ClientService.UpdateClientsOnInboundAdd(tx, initUserIds, inbound.Id, hostname)
 		case "edit":
-			err = s.ClientService.UpdateLinksByInboundChange(tx, &[]model.Inbound{inbound}, hostname, oldTag)
+			err = s.ClientService.UpdateLinksByInboundChange(tx, &[]model.Inbound{inbound}, hostname, previous.Tag)
 		}
 		if err != nil {
 			return err
+		}
+		if box != nil {
+			var inboundConfig []byte
+			if enable {
+				inboundConfig, err = inbound.MarshalJSON()
+				if err != nil {
+					return err
+				}
+				if act == "new" {
+					inboundConfig, err = s.initUsers(tx, inboundConfig, initUserIds, inbound.Type)
+				} else {
+					inboundConfig, err = s.addUsers(tx, inboundConfig, inbound.Id, inbound.Type)
+				}
+				if err != nil {
+					return err
+				}
+			}
+			if previous.Id != 0 {
+				err = corePtr.RemoveInbound(previous.Tag)
+				if err != nil && !errors.Is(err, os.ErrInvalid) {
+					return err
+				}
+			}
+			if !enable {
+				// Removing the listener leaves accepted connections open.
+				box.SessionTracker().CloseByInbound(previous.Tag)
+			} else if err = corePtr.AddInbound(inboundConfig); err != nil {
+				if previousConfig != nil {
+					if restoreErr := corePtr.AddInbound(previousConfig); restoreErr != nil {
+						return errors.Join(err, fmt.Errorf("restore inbound %s: %w", previous.Tag, restoreErr))
+					}
+				}
+				return err
+			}
 		}
 	case "del":
 		var tag string
@@ -294,7 +328,7 @@ func (s *InboundService) GetAllConfig(db *gorm.DB) ([]json.RawMessage, error) {
 
 func supportedInbound(kind string) bool {
 	switch kind {
-	case fastliseck.Type, "hysteria", "hysteria2", "anytls", "snell", "shadowsocks":
+	case fastliseck.Type, "hysteria2", "anytls", "snell", "shadowsocks":
 		return true
 	}
 	return false
@@ -302,7 +336,7 @@ func supportedInbound(kind string) bool {
 
 func (s *InboundService) hasUser(inboundType string) bool {
 	switch inboundType {
-	case fastliseck.Type, "mixed", "socks", "http", "shadowsocks", "vmess", "trojan", "naive", "hysteria", "shadowtls", "tuic", "hysteria2", "vless", "anytls", "snell":
+	case fastliseck.Type, "mixed", "socks", "http", "shadowsocks", "vmess", "trojan", "naive", "shadowtls", "tuic", "hysteria2", "vless", "anytls", "snell":
 		return true
 	}
 	return false

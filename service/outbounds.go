@@ -68,18 +68,21 @@ func (s *OutboundService) Save(tx *gorm.DB, act string, data json.RawMessage) er
 		if err != nil {
 			return err
 		}
-		var oldTag string
+		var old model.Outbound
 		if act == "edit" {
-			err = tx.Model(model.Outbound{}).Select("tag").Where("id = ?", outbound.Id).Find(&oldTag).Error
+			err = tx.Select("tag", "type").First(&old, outbound.Id).Error
 			if err != nil {
 				return err
 			}
-			if oldTag != outbound.Tag {
-				err = checkRouteReferences(tx, "outbound", oldTag)
+			if old.Tag != outbound.Tag {
+				err = checkRouteReferences(tx, "outbound", old.Tag)
 				if err != nil {
 					return err
 				}
 			}
+		}
+		if outbound.Type == "hysteria" && old.Type != "hysteria" {
+			return common.NewError("new Hysteria 1 outbounds are no longer supported")
 		}
 
 		if corePtr.IsRunning() {
@@ -88,7 +91,7 @@ func (s *OutboundService) Save(tx *gorm.DB, act string, data json.RawMessage) er
 				return err
 			}
 			if act == "edit" {
-				err = corePtr.RemoveOutbound(oldTag)
+				err = corePtr.RemoveOutbound(old.Tag)
 				if err != nil && err != os.ErrInvalid {
 					return err
 				}

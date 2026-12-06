@@ -38,7 +38,7 @@
                     v-model="outbound.type"
                     hide-details
                     :label="$t('type')"
-                    :items="Object.keys(outTypes).map((key,index) => ({title: key, value: Object.values(outTypes)[index]}))"
+                    :items="protocolOptions"
                     @update:model-value="changeType"
                   />
                 </v-col>
@@ -285,6 +285,11 @@ export default {
     }
   },
   computed: {
+    protocolOptions() {
+      return Object.entries(this.outTypes)
+        .filter(([, value]) => value !== OutTypes.Hysteria || (this.id > 0 && this.outbound.type === value))
+        .map(([title, value]) => ({ title, value }))
+    },
     // A hysteria2 outbound on a realm finds the server there and names none.
     viaRealm(): boolean {
       return (this.outbound as { realm?: object }).realm != undefined

@@ -18,11 +18,15 @@
       md="4"
     >
       <v-text-field
-        v-model.number="addr.server_port"
-        :label="$t('out.port')"
-        hide-details
+        :model-value="addr.server_port"
+        :label="$t('in.publicPort')"
+        :placeholder="String(listenPort ?? '')"
+        :hint="$t('in.publicPortHint')"
+        persistent-hint
         type="number"
-        required
+        min="1"
+        max="65535"
+        @update:model-value="addr.server_port = $event ? Number($event) : undefined"
       />
     </v-col>
     <v-col
@@ -98,7 +102,7 @@ import { oTls } from '@/types/tls'
 // block itself, which OutTLS then fills in.
 interface AddrData {
   server: string
-  server_port: number
+  server_port?: number
   remark?: string
   tls?: oTls
 }
@@ -114,6 +118,7 @@ const addr = computed(() => model.value as unknown as AddrData)
 
 defineProps<{
   hasTls: boolean
+  listenPort?: number
 }>()
 
 const menu = ref(false)

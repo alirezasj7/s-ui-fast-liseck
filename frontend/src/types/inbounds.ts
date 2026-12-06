@@ -33,7 +33,7 @@ type InType = typeof InTypes[keyof typeof InTypes]
 
 export interface Addr {
   server: string
-  server_port: number
+  server_port?: number
   tls?: boolean
   insecure?: boolean
   server_name?: string

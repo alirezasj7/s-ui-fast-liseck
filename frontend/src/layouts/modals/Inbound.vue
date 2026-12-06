@@ -40,7 +40,6 @@
                 :label="$t('type')"
                 :items="[
                   { title: 'Fast Liseck (WireGuard)', value: inTypes.FastLiseck },
-                  { title: 'Hysteria', value: inTypes.Hysteria },
                   { title: 'Hysteria 2', value: inTypes.Hysteria2 },
                   { title: 'AnyTLS', value: inTypes.AnyTls },
                   { title: 'Snell 6', value: inTypes.Snell },
@@ -146,11 +145,6 @@
                 v-if="inbound.type == inTypes.Cloudflared"
                 :data="inbound"
               />
-              <Hysteria
-                v-if="inbound.type == inTypes.Hysteria"
-                direction="in"
-                :data="inbound"
-              />
               <Hysteria2
                 v-if="inbound.type == inTypes.Hysteria2"
                 direction="in"
@@ -250,6 +244,7 @@
                     <AddrVue
                       :addr="addr"
                       :has-tls="HasTls.includes(inbound.type)"
+                      :listen-port="inbound.listen_port"
                     />
                   </template>
                 </v-card-text>
@@ -286,7 +281,7 @@
 
 <script lang="ts">
 import { PropType } from 'vue'
-import { InTypes, createInbound, Addr, ShadowTLS, Shadowsocks as ShadowsocksInbound, maxShadowsocksUDPPaddingSize, shadowsocks2022ChaCha20 } from '@/types/inbounds'
+import { InTypes, createInbound, ShadowTLS, Shadowsocks as ShadowsocksInbound, maxShadowsocksUDPPaddingSize, shadowsocks2022ChaCha20 } from '@/types/inbounds'
 import { tls } from '@/types/tls'
 import DocLink from '@/components/DocLink.vue'
 import RandomUtil from '@/plugins/randomUtil'
@@ -297,7 +292,6 @@ import Users from '@/components/Users.vue'
 import Shadowsocks from '@/components/protocols/Shadowsocks.vue'
 import Snell from '@/components/protocols/Snell.vue'
 import Cloudflared from '@/components/protocols/Cloudflared.vue'
-import Hysteria from '@/components/protocols/Hysteria.vue'
 import Hysteria2 from '@/components/protocols/Hysteria2.vue'
 import Naive from '@/components/protocols/Naive.vue'
 import ShadowTls from '@/components/protocols/ShadowTls.vue'
@@ -315,7 +309,7 @@ export default {
   components: {
     DocLink,
     Listen, InTls, Hysteria2, Naive, Direct, Shadowsocks,
-    Users, Hysteria, ShadowTls, TProxy, Multiplex, Tuic, Tun,
+    Users, ShadowTls, TProxy, Multiplex, Tuic, Tun,
     AnyTls, Transport, AddrVue, OutJsonVue, Dial, Snell, Cloudflared
   },
   props: {
@@ -332,7 +326,7 @@ export default {
       loading: false,
       side: "s",
       inTypes: InTypes,
-      inboundWithUsers: ['fast-liseck', 'hysteria', 'hysteria2', 'anytls', 'snell', 'shadowsocks'],
+      inboundWithUsers: ['fast-liseck', 'hysteria2', 'anytls', 'snell', 'shadowsocks'],
       publicHostPlaceholder: location.hostname,
       initUsers: {
         model: 'none',
@@ -346,7 +340,6 @@ export default {
         InTypes.VMess,
         InTypes.ShadowTLS,
         InTypes.Trojan,
-        InTypes.Hysteria,
         InTypes.VLESS,
         InTypes.AnyTls,
         InTypes.TUIC,
@@ -359,7 +352,6 @@ export default {
         InTypes.VMess,
         InTypes.Trojan,
         InTypes.Naive,
-        InTypes.Hysteria,
         InTypes.TUIC,
         InTypes.Hysteria2,
         InTypes.VLESS,
@@ -371,7 +363,7 @@ export default {
         InTypes.Trojan,
         InTypes.Shadowsocks,
       ],
-      OnlyTLS: [InTypes.Hysteria, InTypes.Hysteria2, InTypes.TUIC, InTypes.Naive, InTypes.AnyTls ],
+      OnlyTLS: [InTypes.Hysteria2, InTypes.TUIC, InTypes.Naive, InTypes.AnyTls ],
       // tun brings its own interface options; cloudflared dials out to the
       // Cloudflare edge and sing-box rejects listen fields on it.
       NoListen: [InTypes.Tun, InTypes.Cloudflared],
@@ -382,6 +374,9 @@ export default {
       if (this.inbound == undefined) return false
       if (this.inbound.tag == "") return false
       if (!Number.isInteger(this.inbound.listen_port) || this.inbound.listen_port > 65535 || this.inbound.listen_port < 1) return false
+      if (this.inbound.addrs?.some(({ server_port }) =>
+        server_port !== undefined && (!Number.isInteger(server_port) || server_port < 1 || server_port > 65535),
+      )) return false
       if (this.inbound.type === InTypes.Shadowsocks) {
         const size = (this.inbound as ShadowsocksInbound).udp_padding_size ?? 0
         if (!Number.isInteger(size) || size < 0 || size > maxShadowsocksUDPPaddingSize) return false
@@ -453,7 +448,7 @@ export default {
       // settings over, sing-box rejects them as unknown fields.
       const prevConfig = noListen
         ? { id: this.inbound.id, tag: tag }
-        : { id: this.inbound.id, tag: tag, listen: this.inbound.listen?? "::", listen_port: this.inbound.type === InTypes.FastLiseck ? 9091 : this.inbound.listen_port }
+        : { id: this.inbound.id, tag: tag, listen: this.inbound.listen?? "::", listen_port: this.inbound.listen_port }
       this.inbound = createInbound(this.inbound.type, prevConfig)
       if (this.HasInData.includes(this.inbound.type)){
         this.inbound.addrs = []
@@ -465,7 +460,7 @@ export default {
       this.side = "s"
     },
     add_addr() {
-      this.inbound.addrs?.push(<Addr>{ server: location.hostname, server_port: this.inbound.listen_port })
+      this.inbound.addrs?.push({ server: location.hostname })
     },
     closeModal() {
       this.updateData(0) // reset
