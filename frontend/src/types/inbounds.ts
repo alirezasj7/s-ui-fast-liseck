@@ -14,6 +14,7 @@ export const InTypes = {
   Shadowsocks: 'shadowsocks',
   Snell: 'snell',
   FastLiseck: 'fast-liseck',
+  Masque: 'masque',
   VMess: 'vmess',
   Trojan: 'trojan',
   Naive: 'naive',
@@ -92,6 +93,9 @@ export interface Shadowsocks extends InboundBasics {
   network?: "udp" | "tcp"
   multiplex?: iMultiplex
   managed?: boolean
+}
+export interface Masque extends InboundBasics {
+  udp_padding_1510?: boolean
 }
 export interface VMess extends InboundBasics {
   tls: iTls
@@ -231,6 +235,7 @@ type InterfaceMap = {
   shadowsocks: Shadowsocks
   snell: Snell
   "fast-liseck": InboundBasics
+  masque: Masque
   vmess: VMess
   trojan: Trojan
   naive: Naive
@@ -257,6 +262,7 @@ const defaultValues: Record<InType, Inbound> = {
   http: <HTTP>{ type: InTypes.HTTP, tls_id: 0 },
   shadowsocks: <Shadowsocks>{ type: InTypes.Shadowsocks, method: 'none' },
   "fast-liseck": <InboundBasics>{ type: InTypes.FastLiseck, listen_port: 9091, kernel_routing: false },
+  masque: <Masque>{ type: InTypes.Masque, tls_id: 0, udp_padding_1510: true },
   snell: <Snell>{ type: InTypes.Snell, version: 6 },
   vmess: <VMess>{ type: InTypes.VMess, tls_id: 0, transport: {} },
   trojan: <Trojan>{ type: InTypes.Trojan, tls_id: 0, transport: {} },

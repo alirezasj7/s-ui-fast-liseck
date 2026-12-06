@@ -107,6 +107,9 @@ func (i Inbound) MarshalFull() (*map[string]interface{}, error) {
 			if i.Type == "fast-liseck" && k == "private_key" {
 				continue
 			}
+			if i.Type == "masque" && k == "masque_secret" {
+				continue
+			}
 			combined[k] = v
 		}
 	}

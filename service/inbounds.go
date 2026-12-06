@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/alireza0/s-ui/core/protocol/fastliseck"
+	"github.com/alireza0/s-ui/core/protocol/masque"
 	"github.com/alireza0/s-ui/core/protocol/shadowsocks"
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
@@ -173,6 +174,11 @@ func (s *InboundService) Save(tx *gorm.DB, act string, data json.RawMessage, ini
 				return err
 			}
 		}
+		if inbound.Type == masque.Type {
+			if err = prepareMasque(&inbound, &previous, hostname); err != nil {
+				return err
+			}
+		}
 
 		lifecycleMu.Lock()
 		defer lifecycleMu.Unlock()
@@ -328,7 +334,7 @@ func (s *InboundService) GetAllConfig(db *gorm.DB) ([]json.RawMessage, error) {
 
 func supportedInbound(kind string) bool {
 	switch kind {
-	case fastliseck.Type, "hysteria2", "anytls", "snell", "shadowsocks":
+	case fastliseck.Type, masque.Type, "hysteria2", "anytls", "snell", "shadowsocks":
 		return true
 	}
 	return false
@@ -336,13 +342,16 @@ func supportedInbound(kind string) bool {
 
 func (s *InboundService) hasUser(inboundType string) bool {
 	switch inboundType {
-	case fastliseck.Type, "mixed", "socks", "http", "shadowsocks", "vmess", "trojan", "naive", "shadowtls", "tuic", "hysteria2", "vless", "anytls", "snell":
+	case fastliseck.Type, masque.Type, "mixed", "socks", "http", "shadowsocks", "vmess", "trojan", "naive", "shadowtls", "tuic", "hysteria2", "vless", "anytls", "snell":
 		return true
 	}
 	return false
 }
 
 func (s *InboundService) fetchUsers(db *gorm.DB, inboundType string, condition string, args []any, inbound map[string]interface{}) ([]json.RawMessage, error) {
+	if inboundType == masque.Type {
+		return masqueUsers(db, condition, args, inbound)
+	}
 	if inboundType == fastliseck.Type {
 		return fastLiseckUsers(db, condition, args, inbound)
 	}

@@ -41,9 +41,14 @@ jobs:
         run: |
           set -euo pipefail
           tags=with_quic,with_utls,with_gvisor,with_acme,badlinkname,tfogo_checklinkname0
-          go test -tags "$tags" -ldflags '-checklinkname=0' ./core/protocol/fastliseck ./service ./api ./util -run 'FastLiseck|SS2022UDPPaddingRoundTrip|Shadowsocks2022Export|InboundPortChange|RetiredHysteria1'
+          go test -tags "$tags" -ldflags '-checklinkname=0' ./core/protocol/fastliseck ./service ./api ./util -run 'FastLiseck|SS2022UDPPaddingRoundTrip|Shadowsocks2022Export|InboundPortChange|RetiredHysteria1|MASQUE'
           mkdir s-ui
           go build -trimpath -tags "$tags" -ldflags "-s -w -checklinkname=0 -linkmode external -extldflags '-static'" -o s-ui/sui .
+          CGO_ENABLED=0 go build -trimpath -tags with_gvisor -ldflags '-s -w' -o s-ui/masque-client ./cmd/masque-client
+          tar -czf masque-client-linux-${{ matrix.arch }}.tar.gz -C s-ui masque-client
+          if [[ '${{ matrix.arch }}' == 'amd64' ]]; then
+            GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -tags with_gvisor -ldflags '-s -w' -o masque-client-windows-amd64.exe ./cmd/masque-client
+          fi
           s-ui/sui -v
           cp s-ui.service s-ui.sh s-ui/
           mkdir s-ui/scripts
@@ -56,7 +61,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: s-ui-linux-${{ matrix.arch }}
-          path: s-ui-linux-${{ matrix.arch }}.tar.gz
+          path: |
+            s-ui-linux-${{ matrix.arch }}.tar.gz
+            masque-client-linux-${{ matrix.arch }}.tar.gz
+            masque-client-windows-amd64.exe
   publish:
     needs: package
     runs-on: ubuntu-24.04
@@ -77,9 +85,9 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$TAG" == fast-liseck-v* ]]
-          sha256sum ./*.tar.gz | sed 's@  \./@  @' > SHA256SUMS
+          sha256sum ./*.tar.gz ./*.exe | sed 's@  \./@  @' > SHA256SUMS
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" SHA256SUMS ./*.tar.gz --clobber
+            gh release upload "$TAG" SHA256SUMS ./*.tar.gz ./*.exe --clobber
           else
-            gh release create "$TAG" SHA256SUMS ./*.tar.gz --verify-tag --title "$TAG" --generate-notes --latest
+            gh release create "$TAG" SHA256SUMS ./*.tar.gz ./*.exe --verify-tag --title "$TAG" --generate-notes --latest
           fi

@@ -1,6 +1,6 @@
 # S-UI Fast Liseck
 
-A Linux control panel based on [S-UI](https://github.com/alireza0/s-ui) and sing-box. It supports Fast Liseck WireGuard, Shadowsocks, Hysteria 2, AnyTLS and Snell 6, with S-UI client management, routing, subscriptions and traffic accounting.
+A Linux control panel based on [S-UI](https://github.com/alireza0/s-ui) and sing-box. It supports Fast Liseck WireGuard, Shadowsocks, MASQUE, Hysteria 2, AnyTLS and Snell 6, with S-UI client management, routing, subscriptions and traffic accounting.
 
 [Download the latest Linux release](https://github.com/alirezasj7/s-ui-fast-liseck/releases/latest) · [Install or upgrade](#install-on-linux) · [Set up Shadowsocks 2022](#shadowsocks-2022-udp-padding)
 
@@ -25,6 +25,14 @@ For an existing Fast Liseck installation, back up the panel database and use the
 The target includes the Shadowsocks headers and authentication tag. Replies already above the target retain their original size. The inbound's UDP socket permits fragmentation where the path MTU requires it. The numeric field uses [SIP022 padding](https://shadowsocks.org/doc/sip022.html#_3-2-3-main-header), which is specific to Shadowsocks 2022. TCP uses its standard framing.
 
 Shadowsocks follows the panel's routing rules and default outbound. If a port accepts the connection and the client still gets a failed ping or HTTP error, check the effective outbound in the panel logs. For WARP, test an HTTPS endpoint such as `https://www.gstatic.com/generate_204`.
+
+## MASQUE over HTTP/3
+
+1. Add a **MASQUE** inbound, select an enabled TLS certificate for the server name, and choose an available UDP port. Set the public host and the public port if the provider uses port forwarding.
+2. Assign a client to the inbound in **Clients**, then download that client's MASQUE JSON profile. Keep the profile private.
+3. Download the MASQUE client for your operating system from the release. Run `masque-client -profile masque-CLIENT-INBOUND.json`. It provides a SOCKS5 and HTTP proxy on `127.0.0.1:2080`. On Windows run `masque-client-windows-amd64.exe -profile masque-CLIENT-INBOUND.json -port 2081` if Throne already uses port 2080. Add `127.0.0.1:2081` as a SOCKS5 server in Throne.
+
+The tunnel uses IPv4 CONNECT-IP over HTTP/3. It follows the panel's inbound rules and outbound selection, including WARP, with traffic attributed to the assigned account. **1510-byte UDP framing** is enabled by default on new MASQUE inbounds and requires this project's client. Each outer UDP payload is exactly 1510 bytes. The IP path must carry fragmented UDP when its MTU is below 1538 bytes for IPv4. Turn off framing and re-download the profile for a path that drops fragments. The inner tunnel MTU is 1200 bytes.
 
 ## Add a Fast Liseck user
 

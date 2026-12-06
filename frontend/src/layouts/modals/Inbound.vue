@@ -44,6 +44,7 @@
                   { title: 'AnyTLS', value: inTypes.AnyTls },
                   { title: 'Snell 6', value: inTypes.Snell },
                   { title: 'Shadowsocks', value: inTypes.Shadowsocks },
+                  { title: 'MASQUE', value: inTypes.Masque },
                 ]"
                 @update:model-value="changeType"
               />
@@ -124,6 +125,33 @@
                     v-model="inbound.redundant_send"
                     :label="$t('fastLiseck.redundantSend')"
                     hide-details
+                  />
+                </v-col>
+              </v-row>
+              <v-row v-if="inbound.type === inTypes.Masque">
+                <v-col cols="12" sm="6">
+                  <v-text-field
+                    v-model="inbound.public_host"
+                    :label="$t('fastLiseck.publicHost')"
+                    :placeholder="publicHostPlaceholder"
+                  />
+                </v-col>
+                <v-col cols="12" sm="6">
+                  <v-text-field
+                    :model-value="inbound.public_port"
+                    type="number" min="1" max="65535"
+                    :label="$t('fastLiseck.publicPort')"
+                    :hint="$t('fastLiseck.publicPortHint')"
+                    persistent-hint
+                    @update:model-value="inbound.public_port = $event ? Number($event) : undefined"
+                  />
+                </v-col>
+                <v-col cols="12">
+                  <v-switch
+                    v-model="(inbound as Masque).udp_padding_1510"
+                    :label="$t('masque.padding')"
+                    :hint="$t('masque.paddingHint')"
+                    persistent-hint
                   />
                 </v-col>
               </v-row>
@@ -281,7 +309,7 @@
 
 <script lang="ts">
 import { PropType } from 'vue'
-import { InTypes, createInbound, ShadowTLS, Shadowsocks as ShadowsocksInbound, maxShadowsocksUDPPaddingSize, shadowsocks2022ChaCha20 } from '@/types/inbounds'
+import { InTypes, createInbound, Masque, ShadowTLS, Shadowsocks as ShadowsocksInbound, maxShadowsocksUDPPaddingSize, shadowsocks2022ChaCha20 } from '@/types/inbounds'
 import { tls } from '@/types/tls'
 import DocLink from '@/components/DocLink.vue'
 import RandomUtil from '@/plugins/randomUtil'
@@ -326,7 +354,7 @@ export default {
       loading: false,
       side: "s",
       inTypes: InTypes,
-      inboundWithUsers: ['fast-liseck', 'hysteria2', 'anytls', 'snell', 'shadowsocks'],
+      inboundWithUsers: ['fast-liseck', 'masque', 'hysteria2', 'anytls', 'snell', 'shadowsocks'],
       publicHostPlaceholder: location.hostname,
       initUsers: {
         model: 'none',
@@ -348,6 +376,7 @@ export default {
         InTypes.Snell,
       ],
       HasTls: [
+        InTypes.Masque,
         InTypes.HTTP,
         InTypes.VMess,
         InTypes.Trojan,
@@ -363,7 +392,7 @@ export default {
         InTypes.Trojan,
         InTypes.Shadowsocks,
       ],
-      OnlyTLS: [InTypes.Hysteria2, InTypes.TUIC, InTypes.Naive, InTypes.AnyTls ],
+      OnlyTLS: [InTypes.Masque, InTypes.Hysteria2, InTypes.TUIC, InTypes.Naive, InTypes.AnyTls ],
       // tun brings its own interface options; cloudflared dials out to the
       // Cloudflare edge and sing-box rejects listen fields on it.
       NoListen: [InTypes.Tun, InTypes.Cloudflared],
@@ -374,6 +403,8 @@ export default {
       if (this.inbound == undefined) return false
       if (this.inbound.tag == "") return false
       if (!Number.isInteger(this.inbound.listen_port) || this.inbound.listen_port > 65535 || this.inbound.listen_port < 1) return false
+      const publicPort = this.inbound.public_port
+      if (publicPort !== undefined && (!Number.isInteger(publicPort) || publicPort < 1 || publicPort > 65535)) return false
       if (this.inbound.addrs?.some(({ server_port }) =>
         server_port !== undefined && (!Number.isInteger(server_port) || server_port < 1 || server_port > 65535),
       )) return false

@@ -4,6 +4,7 @@ import (
 	suiAnytls "github.com/alireza0/s-ui/core/protocol/anytls"
 	"github.com/alireza0/s-ui/core/protocol/fastliseck"
 	suiHysteria2 "github.com/alireza0/s-ui/core/protocol/hysteria2"
+	"github.com/alireza0/s-ui/core/protocol/masque"
 	suiSnell "github.com/alireza0/s-ui/core/protocol/snell"
 
 	"github.com/alireza0/s-ui/core/usersession"
@@ -25,6 +26,11 @@ func (c *Core) UpdateInboundUsers(config []byte) (bool, error) {
 		return false, nil
 	}
 	switch options := inboundConfig.Options.(type) {
+	case *masque.Options:
+		if in, ok := inb.(*masque.Inbound); ok {
+			in.UpdateUsers(options.Users)
+			return true, nil
+		}
 	case *fastliseck.Options:
 		if in, ok := inb.(*fastliseck.Inbound); ok {
 			return true, in.UpdateUsers(options.Users)

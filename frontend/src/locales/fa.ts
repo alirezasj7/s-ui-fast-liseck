@@ -1,4 +1,9 @@
 export default {
+  masque: {
+    padding: 'قاب UDP دقیقاً ۱۵۱۰ بایت',
+    paddingHint: 'این حالت به کلاینت MASQUE این پروژه و مسیری که UDP قطعه‌شده را عبور دهد نیاز دارد.',
+    download: 'دانلود کانفیگ MASQUE',
+  },
   fastLiseck: { deviceCount: 'تعداد دستگاه‌های WireGuard', deviceCountHint: 'برای هر دستگاه یک کانفیگ جدا بگیر. حجم همهٔ دستگاه‌ها از همین حساب کم می‌شود.', device: 'دستگاه', deviceNumber: 'دستگاه {number}', padding: 'اندازهٔ UDP Padding', paddingHint: 'برای Fast Liseck از ۱۳۶۰ بایت استفاده کن. ۱۵۱۰ بایت برای کلاینت‌های قدیمی است.', paddingCompact: '۱۳۶۰ بایت', paddingLegacy: '۱۵۱۰ بایت (قدیمی)', downloadFile: 'دانلود فایل کانفیگ', publicHost: 'آدرس عمومی سرور', udpPort: 'پورت UDP داخل سرور', publicPort: 'پورت UDP عمومی', publicPortHint: 'اگر میزبان پورت دیگری را فوروارد کرده، آن را وارد کن. در صورت خالی بودن، کانفیگ از پورت داخل سرور استفاده می‌کند.', download: 'دانلود کانفیگ Fast Liseck', redundantSend: 'ارسال دوبارهٔ بسته‌های کوتاه برای مسیر پُرافت', kernelRouting: 'WireGuard کرنل لینوکس', kernelRoutingHint: 'اختیاری. حالت داخلی هم از WARP پشتیبانی می‌کند. گیت‌وی نصب‌شده اولین ورودی فعال با این گزینه را انتخاب می‌کند.' },
   success: "موفق",
   failed: "خطا",

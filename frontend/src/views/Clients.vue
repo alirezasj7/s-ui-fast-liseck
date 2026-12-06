@@ -448,6 +448,17 @@
             variant="text"
             @click="fastLiseckDownload = { client: item, inbound: wg, device: 1, padding: 1360 }"
           />
+          <v-btn
+            v-for="masque in assignedInbounds(item, 'masque')"
+            :key="masque.id"
+            :aria-label="$t('masque.download') + ' ' + masque.tag"
+            :title="$t('masque.download') + ' ' + masque.tag"
+            :href="'./api/masque?client=' + item.id + '&inbound=' + masque.id"
+            class="me-2"
+            icon="mdi-download"
+            size="small"
+            variant="text"
+          />
           <v-icon
             :aria-label="$t('a11y.qrCode')"
             class="me-2"
@@ -530,8 +541,12 @@ const isOnline = (cname: string) => computed(() => {
 })
 
 function fastLiseckInbounds(client: Client) {
+  return assignedInbounds(client, 'fast-liseck')
+}
+
+function assignedInbounds(client: Client, type: 'fast-liseck' | 'masque') {
   if (!client.enable || !client.id || (client.expiry > 0 && client.expiry <= Date.now() / 1000)) return []
-  return inbounds.value.filter(inbound => inbound.type === 'fast-liseck' &&
+  return inbounds.value.filter(inbound => inbound.type === type &&
     inbound.enable !== false && client.inbounds.includes(inbound.id))
 }
 
