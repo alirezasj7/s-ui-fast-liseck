@@ -1,6 +1,8 @@
 # S-UI Fast Liseck
 
-A streamlined Linux fork of [S-UI](https://github.com/alireza0/s-ui) with Fast Liseck WireGuard, Hysteria 1/2, AnyTLS and Snell 6 inbounds. The regular S-UI TLS, routes, subscriptions and administration remain available.
+A Linux control panel based on [S-UI](https://github.com/alireza0/s-ui) and sing-box. It supports Fast Liseck WireGuard, Shadowsocks, Hysteria 1/2, AnyTLS and Snell 6, with S-UI client management, routing, subscriptions and traffic accounting.
+
+[Download the latest Linux release](https://github.com/alirezasj7/s-ui-fast-liseck/releases/latest) · [Install or upgrade](#install-on-linux) · [Set up Shadowsocks 2022](#shadowsocks-2022-udp-padding)
 
 ## Install on Linux
 
@@ -11,6 +13,16 @@ bash <(curl -fsSL https://raw.githubusercontent.com/alirezasj7/s-ui-fast-liseck/
 ```
 
 The installer verifies the release archive, starts the service and prints the panel address and a random first-login password. The panel defaults to port 2095 and the /app/ path. Use HTTPS for panel access and for downloading client profiles.
+
+For an existing Fast Liseck installation, back up the panel database and use the in-panel update when it appears, or run the same installer command to upgrade.
+
+## Shadowsocks 2022 UDP padding
+
+1. Open **Inbounds → Add → Shadowsocks** or edit an existing Shadowsocks inbound. Choose **`2022-blake3-aes-128-gcm`** and set the listen port.
+2. Turn on **UDP padding up to 1510 bytes** and save. The switch is off by default and applies to that inbound. To issue individual credentials, assign clients to the inbound using **Clients**.
+3. Allow UDP on the listen port. If the server uses port forwarding, forward the public UDP port to the inbound listen port and use the public port in the client configuration.
+
+The server uses [SIP022 padding](https://shadowsocks.org/doc/sip022.html#_3-2-3-main-header) to fill UDP replies to 1510 bytes, including the Shadowsocks headers and authentication tag. Replies already above the target retain their original size. The 1510-byte UDP payload is 1538 bytes with IPv4 and UDP headers, and the inbound's UDP socket permits fragmentation where the path MTU requires it. TCP uses its standard framing.
 
 ## Add a Fast Liseck user
 

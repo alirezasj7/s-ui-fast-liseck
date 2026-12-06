@@ -68,6 +68,7 @@ export default {
     settings: "Settings",
   },
   main: {
+    ss2022Setup: 'Open a Shadowsocks inbound and select 2022-blake3-aes-128-gcm to enable UDP padding up to 1510 bytes.',
     tiles: "Tiles",
     gauges: "Gauges",
     charts: "Charts",

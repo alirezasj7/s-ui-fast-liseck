@@ -68,6 +68,7 @@ export default {
     settings: "پیکربندی",
   },
   main: {
+    ss2022Setup: 'برای فعال‌کردن پدینگ UDP تا ۱۵۱۰ بایت، یک ورودی Shadowsocks را باز کنید و روش 2022-blake3-aes-128-gcm را انتخاب کنید.',
     tiles: "کاشی‌ها",
     gauges: "سنجش‌ها",
     charts: "نمودارها",

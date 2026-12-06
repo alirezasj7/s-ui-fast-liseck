@@ -41,7 +41,7 @@ jobs:
         run: |
           set -euo pipefail
           tags=with_quic,with_utls,with_gvisor,with_acme,badlinkname,tfogo_checklinkname0
-          go test -tags "$tags" -ldflags '-checklinkname=0' ./core/protocol/fastliseck ./service ./api -run 'FastLiseck'
+          go test -tags "$tags" -ldflags '-checklinkname=0' ./core/protocol/fastliseck ./service ./api -run 'FastLiseck|SS2022UDPPaddingRoundTrip'
           mkdir s-ui
           go build -trimpath -tags "$tags" -ldflags "-s -w -checklinkname=0 -linkmode external -extldflags '-static'" -o s-ui/sui .
           s-ui/sui -v
