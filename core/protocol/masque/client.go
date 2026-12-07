@@ -44,6 +44,9 @@ func RegisterClient(registry *outbound.Registry) {
 }
 
 func NewClient(ctx context.Context, _ adapter.Router, logger log.ContextLogger, tag string, profile Profile) (adapter.Outbound, error) {
+	if profile.HTTPVersion == 2 {
+		return nil, errors.New("open HTTP/2 MASQUE profiles in Throne Fast Liseck")
+	}
 	if profile.Server == "" || profile.ServerPort == 0 || profile.Username == "" ||
 		profile.Password == "" || profile.Path != Path || profile.MTU != MTU {
 		return nil, errors.New("invalid MASQUE profile")

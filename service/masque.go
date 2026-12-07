@@ -37,6 +37,17 @@ func prepareMasque(in, previous *model.Inbound, hostname string) error {
 	if err := json.Unmarshal(in.Options, &options); err != nil {
 		return err
 	}
+	if options.HTTPVersion != 0 && options.HTTPVersion != 2 && options.HTTPVersion != 3 {
+		return errors.New("select HTTP/2 or HTTP/3 for MASQUE")
+	}
+	if options.HTTPVersion == 2 {
+		delete(fields, "udp_padding_1510")
+	}
+	serverName := strings.TrimSpace(options.ServerName)
+	if strings.ContainsAny(serverName, "/\\:@?#[] \t\r\n") || (serverName != "" && net.ParseIP(serverName) != nil) {
+		return errors.New("enter a hostname without a port for MASQUE SNI")
+	}
+	fields["server_name"], _ = json.Marshal(serverName)
 	var secret string
 	if previous.Type == masque.Type {
 		var old masque.Options
@@ -128,9 +139,12 @@ func (s *InboundService) MasqueProfile(clientID, inboundID uint) ([]byte, error)
 			}
 		}
 	}
+	if options.ServerName != "" {
+		tls["server_name"] = options.ServerName
+	}
 	return json.MarshalIndent(masque.Profile{
 		Server: options.PublicHost, ServerPort: port, Tag: in.Tag, Path: masque.Path,
 		Username: user.Username(), Password: user.Password, MTU: masque.MTU, TLS: tls,
-		UDPPadding1510: options.UDPPadding1510,
+		HTTPVersion: options.HTTPVersion, UDPPadding1510: options.HTTPVersion != 2 && options.UDPPadding1510,
 	}, "", "  ")
 }

@@ -1,5 +1,10 @@
 export default {
   masque: {
+    transport: 'روش انتقال',
+    serverName: 'نام سرور TLS (SNI)',
+    serverNameHint: 'دامنه‌ای را وارد کن که گواهی TLS آن را پوشش می‌دهد.',
+    publicPort: 'پورت عمومی',
+    publicPortHint: 'اگر خالی باشد، از پورت ورودی استفاده می‌شود.',
     padding: 'قاب UDP دقیقاً ۱۵۱۰ بایت',
     paddingHint: 'این حالت به کلاینت MASQUE این پروژه و مسیری که UDP قطعه‌شده را عبور دهد نیاز دارد.',
     download: 'دانلود کانفیگ MASQUE',

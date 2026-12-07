@@ -1,5 +1,10 @@
 export default {
   masque: {
+    transport: 'Transport',
+    serverName: 'TLS server name (SNI)',
+    serverNameHint: 'Use a hostname covered by the TLS certificate.',
+    publicPort: 'Public port',
+    publicPortHint: 'Leave blank to use the inbound listen port.',
     padding: '1510-byte UDP framing',
     paddingHint: 'Use the MASQUE client helper for this mode. It requires a path that delivers fragmented UDP.',
     download: 'Download MASQUE profile',

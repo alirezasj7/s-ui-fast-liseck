@@ -22,6 +22,8 @@ type Options struct {
 	option.InboundTLSOptionsContainer
 	PublicHost     string `json:"public_host,omitempty"`
 	PublicPort     uint16 `json:"public_port,omitempty"`
+	HTTPVersion    int    `json:"http_version,omitempty"`
+	ServerName     string `json:"server_name,omitempty"`
 	UDPPadding1510 bool   `json:"udp_padding_1510,omitempty"`
 	Users          []User `json:"users,omitempty"`
 	Secret         string `json:"masque_secret,omitempty"`
@@ -41,6 +43,7 @@ type Profile struct {
 	Username       string         `json:"username"`
 	Password       string         `json:"password"`
 	MTU            int            `json:"mtu"`
+	HTTPVersion    int            `json:"http_version,omitempty"`
 	TLS            map[string]any `json:"tls"`
 	UDPPadding1510 bool           `json:"udp_padding_1510"`
 }

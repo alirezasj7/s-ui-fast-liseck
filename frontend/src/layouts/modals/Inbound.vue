@@ -130,6 +130,22 @@
               </v-row>
               <v-row v-if="inbound.type === inTypes.Masque">
                 <v-col cols="12" sm="6">
+                  <v-select
+                    :model-value="(inbound as Masque).http_version ?? 3"
+                    :items="[{ title: 'HTTP/2 (TCP)', value: 2 }, { title: 'HTTP/3 (UDP)', value: 3 }]"
+                    :label="$t('masque.transport')"
+                    @update:model-value="(inbound as Masque).http_version = $event"
+                  />
+                </v-col>
+                <v-col cols="12" sm="6">
+                  <v-text-field
+                    v-model="(inbound as Masque).server_name"
+                    :label="$t('masque.serverName')"
+                    :hint="$t('masque.serverNameHint')"
+                    persistent-hint
+                  />
+                </v-col>
+                <v-col cols="12" sm="6">
                   <v-text-field
                     v-model="inbound.public_host"
                     :label="$t('fastLiseck.publicHost')"
@@ -140,13 +156,13 @@
                   <v-text-field
                     :model-value="inbound.public_port"
                     type="number" min="1" max="65535"
-                    :label="$t('fastLiseck.publicPort')"
-                    :hint="$t('fastLiseck.publicPortHint')"
+                    :label="$t('masque.publicPort')"
+                    :hint="$t('masque.publicPortHint')"
                     persistent-hint
                     @update:model-value="inbound.public_port = $event ? Number($event) : undefined"
                   />
                 </v-col>
-                <v-col cols="12">
+                <v-col v-if="(inbound as Masque).http_version !== 2" cols="12">
                   <v-switch
                     v-model="(inbound as Masque).udp_padding_1510"
                     :label="$t('masque.padding')"

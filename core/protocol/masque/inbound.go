@@ -51,7 +51,13 @@ type Inbound struct {
 
 type session struct {
 	user   User
-	tunnel *connectip.Conn
+	tunnel packetStream
+}
+
+type packetStream interface {
+	ReadPacket([]byte) (int, error)
+	WritePacket([]byte) ([]byte, error)
+	Close() error
 }
 
 func RegisterInbound(registry *inbound.Registry) {
@@ -60,18 +66,27 @@ func RegisterInbound(registry *inbound.Registry) {
 
 func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options Options) (adapter.Inbound, error) {
 	if options.ListenPort == 0 || options.TLS == nil || !options.TLS.Enabled {
-		return nil, errors.New("MASQUE requires a UDP listen port and TLS")
+		return nil, errors.New("MASQUE requires a listen port and TLS")
+	}
+	if options.HTTPVersion != 0 && options.HTTPVersion != 2 && options.HTTPVersion != 3 {
+		return nil, errors.New("unsupported MASQUE HTTP version")
+	}
+	if options.HTTPVersion == 2 && !h2Available() {
+		return nil, errors.New("this build does not enable HTTP/2 Extended CONNECT")
 	}
 	tlsConfig, err := tls.NewServer(ctx, logger, *options.TLS)
 	if err != nil {
 		return nil, err
+	}
+	if options.HTTPVersion == 2 {
+		tlsConfig.SetNextProtos([]string{"h2"})
 	}
 	h := &Inbound{
 		Adapter: inbound.NewAdapter(Type, tag), ctx: ctx, router: router, logger: logger,
 		options: options, tls: tlsConfig, sessions: make(map[netip.Addr]*session), nextIP: 2,
 	}
 	h.UpdateUsers(options.Users)
-	if options.UDPPadding1510 {
+	if options.HTTPVersion != 2 && options.UDPPadding1510 {
 		options.UDPFragment = new(true)
 	}
 	h.listener = listener.New(listener.Options{Context: ctx, Logger: logger, Listen: options.ListenOptions})
@@ -102,6 +117,9 @@ func (h *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	scope.Add(h.tunnel.Close)
 	if err = h.tunnel.Start(); err != nil {
 		return err
+	}
+	if h.options.HTTPVersion == 2 {
+		return h.startH2(scope, tlsConfig)
 	}
 	socket, err := h.listener.ListenUDP()
 	if err != nil {
@@ -136,7 +154,7 @@ func (h *Inbound) UpdateUsers(users []User) {
 	}
 	h.mu.Lock()
 	h.users = updated
-	var closed []*connectip.Conn
+	var closed []packetStream
 	for address, s := range h.sessions {
 		if user, ok := updated[s.user.Username()]; !ok || user != s.user {
 			delete(h.sessions, address)
@@ -164,7 +182,7 @@ func (h *Inbound) KickUserSessions(name string) int {
 
 func (h *Inbound) closeSessions(match func(string) bool) int {
 	h.mu.Lock()
-	var closed []*connectip.Conn
+	var closed []packetStream
 	for address, s := range h.sessions {
 		if match(s.user.Name) {
 			delete(h.sessions, address)
@@ -205,20 +223,29 @@ func (h *Inbound) serveConnectIP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	template, err := uritemplate.New((&url.URL{Scheme: "https", Host: r.Host, Path: Path}).String())
-	if err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		return
-	}
-	request, err := connectip.ParseProxyRequest(r, template)
-	if err != nil {
-		var parseErr *connectip.ProxyRequestParseError
-		if errors.As(err, &parseErr) {
-			w.WriteHeader(parseErr.HTTPStatus)
-		} else {
+	var request *connectip.ProxyRequest
+	if r.ProtoMajor == 2 {
+		if r.Method != http.MethodConnect || r.Header.Get(":protocol") != "connect-ip" ||
+			r.Header.Get("Capsule-Protocol") != "?1" {
 			w.WriteHeader(http.StatusBadRequest)
+			return
 		}
-		return
+	} else {
+		template, err := uritemplate.New((&url.URL{Scheme: "https", Host: r.Host, Path: Path}).String())
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		request, err = connectip.ParseProxyRequest(r, template)
+		if err != nil {
+			var parseErr *connectip.ProxyRequestParseError
+			if errors.As(err, &parseErr) {
+				w.WriteHeader(parseErr.HTTPStatus)
+			} else {
+				w.WriteHeader(http.StatusBadRequest)
+			}
+			return
+		}
 	}
 	authRequest := &http.Request{Header: http.Header{"Authorization": r.Header.Values("Proxy-Authorization")}}
 	username, password, ok := authRequest.BasicAuth()
@@ -238,26 +265,39 @@ func (h *Inbound) serveConnectIP(w http.ResponseWriter, r *http.Request) {
 		delete(h.sessions, address)
 		h.mu.Unlock()
 	}()
+	if r.ProtoMajor == 2 {
+		h.serveH2(w, r, address, session)
+		return
+	}
 	conn, err := (&connectip.Proxy{}).Proxy(w, request)
 	if err != nil {
 		return
 	}
 	defer conn.Close()
-	h.mu.Lock()
-	if h.sessions[address] != session {
-		h.mu.Unlock()
+	if !h.attachSession(address, session, conn) {
 		return
 	}
-	session.tunnel = conn
-	h.mu.Unlock()
 	if err = conn.AssignAddresses([]netip.Prefix{netip.PrefixFrom(address, 32)}); err != nil {
 		return
 	}
 	if err = conn.AdvertiseRoute([]connectip.IPRoute{{StartIP: netip.IPv4Unspecified(), EndIP: netip.AddrFrom4([4]byte{255, 255, 255, 255})}}); err != nil {
 		return
 	}
-	h.logger.InfoContext(r.Context(), "[", session.user.Name, "] MASQUE tunnel assigned ", address)
+	h.readPackets(r.Context(), address, session, conn)
+}
 
+func (h *Inbound) attachSession(address netip.Addr, session *session, conn packetStream) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.sessions[address] != session {
+		return false
+	}
+	session.tunnel = conn
+	return true
+}
+
+func (h *Inbound) readPackets(ctx context.Context, address netip.Addr, session *session, conn packetStream) {
+	h.logger.InfoContext(ctx, "[", session.user.Name, "] MASQUE tunnel assigned ", address)
 	var packet [MTU + 1]byte
 	for {
 		n, err := conn.ReadPacket(packet[:])
@@ -298,7 +338,7 @@ func (h *Inbound) sendPackets() {
 			continue
 		}
 		h.mu.RLock()
-		var conn *connectip.Conn
+		var conn packetStream
 		if session := h.sessions[dest]; session != nil {
 			conn = session.tunnel
 		}

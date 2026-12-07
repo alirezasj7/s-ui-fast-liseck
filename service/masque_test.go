@@ -24,9 +24,70 @@ import (
 	M "github.com/sagernet/sing/common/metadata"
 )
 
+func TestMASQUEHTTP2ProfileSettings(t *testing.T) {
+	s := enableTestService(t)
+	db := database.GetDB()
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sqlDB.Close() })
+	tls := model.Tls{Name: "MASQUE test", Server: json.RawMessage(`{"enabled":true}`),
+		Client: json.RawMessage(`{"server_name":"certificate.example"}`)}
+	if err := db.Create(&tls).Error; err != nil {
+		t.Fatal(err)
+	}
+	config := func(id uint, sni string) string {
+		return fmt.Sprintf(`{"id":%d,"type":"masque","tag":"h2","listen":"127.0.0.1","listen_port":18443,"tls_id":%d,
+			"public_host":"192.0.2.1","public_port":9443,"http_version":2,"server_name":%q,"udp_padding_1510":true}`, id, tls.Id, sni)
+	}
+	saveInbound(t, s, "new", config(0, "first.example"))
+	var inbound model.Inbound
+	if err := db.Where("tag = ?", "h2").First(&inbound).Error; err != nil {
+		t.Fatal(err)
+	}
+	user := model.Client{Name: "masque-h2-user", Enable: true, Inbounds: json.RawMessage(fmt.Sprintf("[%d]", inbound.Id))}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, sni := range []string{"first.example", "updated.example"} {
+		if sni == "updated.example" {
+			saveInbound(t, s, "edit", config(inbound.Id, sni))
+		}
+		var saved model.Inbound
+		if err := db.First(&saved, inbound.Id).Error; err != nil {
+			t.Fatal(err)
+		}
+		var settings masque.Options
+		if err := json.Unmarshal(saved.Options, &settings); err != nil {
+			t.Fatal(err)
+		}
+		if settings.HTTPVersion != 2 || settings.ServerName != sni || settings.UDPPadding1510 {
+			t.Fatal("HTTP/2 settings or SNI did not persist")
+		}
+		raw, err := s.MasqueProfile(user.Id, inbound.Id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var profile masque.Profile
+		if err := json.Unmarshal(raw, &profile); err != nil {
+			t.Fatal(err)
+		}
+		if profile.HTTPVersion != 2 || profile.TLS["server_name"] != sni || profile.UDPPadding1510 ||
+			profile.Server != "192.0.2.1" || profile.ServerPort != 9443 {
+			t.Fatal("HTTP/2 profile did not preserve its server, public port and SNI")
+		}
+	}
+}
+
 func TestMASQUEPanelRoundTrip(t *testing.T) {
 	s := enableTestService(t)
 	db := database.GetDB()
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sqlDB.Close() })
 	httpOrigin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "routed via MASQUE")
 	}))
