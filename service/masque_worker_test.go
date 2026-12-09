@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -18,6 +19,25 @@ import (
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
 )
+
+func TestMASQUEWorkerOriginPreflight(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" || r.Header.Get("X-Masque-Worker") != "" {
+			t.Error("origin check must not send credentials")
+		}
+		if r.URL.Path == "/panel/"+MasqueWorkerProfilePath {
+			w.Header().Set(MasqueWorkerOriginHeader, "1")
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+	if err := checkMasqueWorkerOrigin(t.Context(), server.Client(), server.URL+"/panel/"+MasqueWorkerProfilePath); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkMasqueWorkerOrigin(t.Context(), server.Client(), server.URL+"/wrong-path"); err == nil {
+		t.Fatal("accepted a generic 404 instead of the profile route")
+	}
+}
 
 func TestMASQUEWorkerDeploymentAndDelivery(t *testing.T) {
 	if err := database.InitDB(filepath.Join(t.TempDir(), "worker.db")); err != nil {
@@ -119,7 +139,13 @@ func TestMASQUEWorkerDeploymentAndDelivery(t *testing.T) {
 		MasqueWorkerSettings: MasqueWorkerSettings{AccountID: account, PanelURL: "https://panel.example/subdir",
 			SpectrumInbound: inbound.Id, SpectrumHost: "edge.example", SpectrumPort: 7443},
 	}
-	settings, err := deployMasqueWorker(t.Context(), request, cf.URL)
+	verifyOrigin := func(_ context.Context, profileURL string) error {
+		if profileURL != "https://panel.example/subdir/masque-worker/profile" {
+			t.Errorf("unexpected origin verification URL: %s", profileURL)
+		}
+		return nil
+	}
+	settings, err := deployMasqueWorker(t.Context(), request, cf.URL, verifyOrigin)
 	mu.Lock()
 	deployedName, deployedKey := workerName, originKey
 	mu.Unlock()
@@ -145,12 +171,12 @@ func TestMASQUEWorkerDeploymentAndDelivery(t *testing.T) {
 	}
 	_, ticket, _ := strings.Cut(link, "#")
 
-	if _, err := deployMasqueWorker(t.Context(), request, cf.URL); err != nil {
+	if _, err := deployMasqueWorker(t.Context(), request, cf.URL, verifyOrigin); err != nil {
 		t.Fatal(err)
 	}
 	request.APIToken = "wrong-token"
 	request.SpectrumPort = 9999
-	if _, err := deployMasqueWorker(t.Context(), request, cf.URL); err == nil {
+	if _, err := deployMasqueWorker(t.Context(), request, cf.URL, verifyOrigin); err == nil {
 		t.Fatal("accepted invalid token")
 	}
 	if stored, _ := worker.Settings(); stored.SpectrumPort != settings.SpectrumPort {

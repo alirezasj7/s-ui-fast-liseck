@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -23,8 +24,9 @@ import (
 )
 
 const (
-	masqueWorkerKey         = "masqueWorker"
-	MasqueWorkerProfilePath = "masque-worker/profile"
+	masqueWorkerKey          = "masqueWorker"
+	MasqueWorkerProfilePath  = "masque-worker/profile"
+	MasqueWorkerOriginHeader = "X-SUI-Masque-Worker"
 )
 
 var (
@@ -83,10 +85,16 @@ func (MasqueWorkerService) Settings() (MasqueWorkerSettings, error) {
 }
 
 func (MasqueWorkerService) Deploy(ctx context.Context, req MasqueWorkerDeployment) (MasqueWorkerSettings, error) {
-	return deployMasqueWorker(ctx, req, cloudflareWorkersAPI)
+	client := &http.Client{
+		Timeout:       8 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	return deployMasqueWorker(ctx, req, cloudflareWorkersAPI, func(ctx context.Context, profileURL string) error {
+		return checkMasqueWorkerOrigin(ctx, client, profileURL)
+	})
 }
 
-func deployMasqueWorker(ctx context.Context, req MasqueWorkerDeployment, cloudflareURL string) (MasqueWorkerSettings, error) {
+func deployMasqueWorker(ctx context.Context, req MasqueWorkerDeployment, cloudflareURL string, verifyOrigin func(context.Context, string) error) (MasqueWorkerSettings, error) {
 	masqueWorkerDeployMutex.Lock()
 	defer masqueWorkerDeployMutex.Unlock()
 	empty := MasqueWorkerSettings{}
@@ -96,9 +104,15 @@ func deployMasqueWorker(ctx context.Context, req MasqueWorkerDeployment, cloudfl
 		return empty, errors.New("enter a Cloudflare Account ID and Workers Scripts Write API token")
 	}
 	panel, err := url.Parse(strings.TrimSpace(req.PanelURL))
-	if err != nil || panel.Scheme != "https" || panel.Hostname() == "" || panel.User != nil || panel.RawQuery != "" ||
+	if err != nil || panel.Scheme != "https" || !isWorkerDNSName(panel.Hostname()) || panel.User != nil || panel.RawQuery != "" ||
 		panel.ForceQuery || panel.Fragment != "" {
-		return empty, errors.New("enter the public HTTPS address of the panel, including its web path")
+		return empty, errors.New("enter a public HTTPS hostname for the panel, including its web path")
+	}
+	panelURL := strings.TrimRight(panel.String(), "/") + "/"
+	if verifyOrigin != nil {
+		if err := verifyOrigin(ctx, panelURL+MasqueWorkerProfilePath); err != nil {
+			return empty, err
+		}
 	}
 	config, err := loadMasqueWorker()
 	if err != nil {
@@ -116,7 +130,7 @@ func deployMasqueWorker(ctx context.Context, req MasqueWorkerDeployment, cloudfl
 		rand.Read(config.Key)
 	}
 	config.AccountID = account
-	config.PanelURL = strings.TrimRight(panel.String(), "/") + "/"
+	config.PanelURL = panelURL
 	config.SpectrumInbound, config.SpectrumHost, config.SpectrumPort = 0, "", 0
 	config.SpectrumOrigin = ""
 	if req.SpectrumInbound != 0 {
@@ -160,6 +174,22 @@ func deployMasqueWorker(ctx context.Context, req MasqueWorkerDeployment, cloudfl
 		return empty, err
 	}
 	return config.MasqueWorkerSettings, nil
+}
+
+func checkMasqueWorkerOrigin(ctx context.Context, client *http.Client, profileURL string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, profileURL, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return errors.New("could not connect to the panel origin over HTTPS; check the hostname, port and TLS certificate")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound || resp.Header.Get(MasqueWorkerOriginHeader) != "1" {
+		return errors.New("the HTTPS origin did not reach the MASQUE profile route; check the panel web path and reverse proxy")
+	}
+	return nil
 }
 
 func isWorkerDNSName(host string) bool {

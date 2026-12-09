@@ -6,6 +6,8 @@ const responseHeaders = {
   "X-Content-Type-Options": "nosniff",
   "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'",
 };
+const ticketPattern = /^[A-Za-z0-9_-]{1,212}\.[A-Za-z0-9_-]{43}$/;
+const subscriptionPath = "/subscription/";
 
 const page = `<!doctype html>
 <html lang="en">
@@ -14,6 +16,9 @@ const page = `<!doctype html>
 <title>MASQUE profile</title>
 <h1>MASQUE</h1>
 <button id="download" type="button" disabled>Download profile</button>
+<a id="open-throne" hidden>Open in Throne</a>
+<button id="copy-subscription" type="button" disabled>Copy Throne subscription link</button>
+<p><input id="subscription" type="url" aria-label="Throne subscription link" readonly hidden size="48"></p>
 <p id="status" role="status"></p>
 <script src="/download.js" defer></script>
 </html>`;
@@ -21,19 +26,41 @@ const page = `<!doctype html>
 const downloadScript = `
 const ticket = location.hash.slice(1);
 const button = document.querySelector("#download");
+const openThrone = document.querySelector("#open-throne");
+const copy = document.querySelector("#copy-subscription");
+const subscription = document.querySelector("#subscription");
 const status = document.querySelector("#status");
 const persian = navigator.language.startsWith("fa");
 if (persian) {
   document.documentElement.lang = "fa";
   document.documentElement.dir = "rtl";
   button.textContent = "دانلود کانفیگ";
+  openThrone.textContent = "باز کردن در ترون";
+  copy.textContent = "کپی لینک اشتراک ترون";
+  subscription.setAttribute("aria-label", "لینک اشتراک ترون");
 }
 const message = (en, fa) => { status.textContent = persian ? fa : en };
-if (ticket) {
+const subscriptionURL = location.origin + "${subscriptionPath}" + ticket;
+if (${ticketPattern}.test(ticket)) {
   button.disabled = false;
+  openThrone.href = "throne://addsub/" + btoa(subscriptionURL + "#MASQUE");
+  openThrone.hidden = false;
+  copy.disabled = false;
 } else {
   message("Open the personal link sent by your provider.", "لینک اختصاصی که به شما داده شده را باز کنید.");
 }
+copy.addEventListener("click", async () => {
+  subscription.value = subscriptionURL;
+  subscription.hidden = false;
+  try {
+    await navigator.clipboard.writeText(subscription.value);
+    message("Link copied. Add it as a subscription in Throne.", "لینک کپی شد. آن را به‌عنوان اشتراک در ترون اضافه کنید.");
+  } catch {
+    subscription.focus();
+    subscription.select();
+    message("Copy the selected link and add it as a subscription in Throne.", "لینک انتخاب‌شده را کپی کنید و به اشتراک‌های ترون اضافه کنید.");
+  }
+});
 button.addEventListener("click", async () => {
   button.disabled = true;
   status.textContent = "";
@@ -45,6 +72,10 @@ button.addEventListener("click", async () => {
     if (!response.ok) {
       if (response.status === 404) {
         message("Profile unavailable or link expired.", "کانفیگ در دسترس نیست یا لینک منقضی شده است.");
+        return;
+      }
+      if (response.status === 502) {
+        message("The Worker could not reach the panel over HTTPS.", "ورکر نتوانست از طریق HTTPS به پنل وصل شود.");
         return;
       }
       throw new Error("Download failed");
@@ -72,22 +103,24 @@ export default {
     if (request.method === "GET" && path === "/download.js") {
       return new Response(downloadScript, { headers: { ...responseHeaders, "Content-Type": "application/javascript; charset=utf-8" } });
     }
-    const authorization = request.headers.get("Authorization");
-    if (request.method !== "GET" || path !== "/profile" ||
-        !/^Bearer [A-Za-z0-9_-]{1,212}\.[A-Za-z0-9_-]{43}$/.test(authorization ?? "")) {
+    const subscription = path.startsWith(subscriptionPath);
+    const authorization = request.headers.get("Authorization") ?? "";
+    const ticket = subscription ? path.slice(subscriptionPath.length) :
+      authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+    if (request.method !== "GET" || (!subscription && path !== "/profile") || !ticketPattern.test(ticket)) {
       return new Response(null, { status: 404, headers: responseHeaders });
     }
     try {
       const upstream = await fetch(env.PANEL_PROFILE, {
-        headers: { Authorization: authorization, "X-Masque-Worker": env.PANEL_KEY },
-        redirect: "error",
+        headers: { Authorization: "Bearer " + ticket, "X-Masque-Worker": env.PANEL_KEY },
+        redirect: "manual",
         cache: "no-store",
       });
       if (upstream.ok && upstream.headers.get("Content-Type")?.startsWith("application/json")) {
         return new Response(upstream.body, {
           headers: {
             ...responseHeaders, "Content-Type": "application/json",
-            "Content-Disposition": 'attachment; filename="masque.json"',
+            ...(subscription ? {} : { "Content-Disposition": 'attachment; filename="masque.json"' }),
           },
         });
       }

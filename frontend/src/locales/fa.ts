@@ -1,7 +1,7 @@
 export default {
   masqueWorker: {
     title: 'ورکر MASQUE',
-    setupHint: 'workers.dev را در کلودفلر فعال کن. توکن حساب با دسترسی Workers Scripts Write و آدرس عمومی HTTPS پنل را همراه با مسیر پنل وارد کن.',
+    setupHint: 'workers.dev را در کلودفلر فعال کن. توکن حساب با دسترسی Workers Scripts Write و دامنهٔ عمومی HTTPS با گواهی معتبر را همراه با مسیر پنل وارد کن.',
     token: 'توکن API کلودفلر',
     panelUrl: 'آدرس عمومی HTTPS پنل',
     spectrumInbound: 'عبور ترافیک MASQUE از Spectrum',

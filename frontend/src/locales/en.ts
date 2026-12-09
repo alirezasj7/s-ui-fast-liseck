@@ -1,7 +1,7 @@
 export default {
   masqueWorker: {
     title: 'MASQUE Worker',
-    setupHint: 'Activate workers.dev in Cloudflare. Deploy with an account API token that has Workers Scripts Write. Enter the public HTTPS address of this panel, including its web path.',
+    setupHint: 'Activate workers.dev in Cloudflare. Deploy with an account API token that has Workers Scripts Write. Enter a public HTTPS hostname with a trusted certificate and this panel’s web path.',
     token: 'Cloudflare API token',
     panelUrl: 'Public panel HTTPS address',
     spectrumInbound: 'MASQUE traffic through Spectrum',

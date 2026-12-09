@@ -44,6 +44,9 @@ func uploadMasqueWorker(ctx context.Context, baseURL, token string, config masqu
 		MainModule        string    `json:"main_module"`
 		CompatibilityDate string    `json:"compatibility_date"`
 		Bindings          []binding `json:"bindings"`
+		Observability     struct {
+			Enabled bool `json:"enabled"`
+		} `json:"observability"`
 	}{
 		MainModule:        "masque_worker.mjs",
 		CompatibilityDate: "2026-11-19",

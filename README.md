@@ -41,8 +41,8 @@ Existing MASQUE HTTP/2 profiles and installed Throne clients work after upgradin
 ### Cloudflare Worker profiles
 
 1. Activate `workers.dev` on your Cloudflare account. Create an account API token with **Workers Scripts Write**.
-2. In **Settings → MASQUE Worker**, enter the Account ID, token, and the panel's full public HTTPS base URL. Deploy the Worker. S-UI uses the token during deployment and does not store it.
-3. Assign a MASQUE inbound to a user. In **Clients**, use the cloud download icon to create a private link with a 1, 7, or 30 day lifetime. The user opens the link, downloads the JSON, and imports it into Throne. Downloads require the client and inbound to be enabled and the account to have remaining validity and quota.
+2. In **Settings → MASQUE Worker**, enter the Account ID, token, and the panel's full public HTTPS base URL. Use a DNS hostname with a trusted TLS certificate and include the panel web path. You can forward just the `masque-worker/profile` route under that path through an HTTPS reverse proxy. S-UI checks the route before deployment and uses the token only during deployment.
+3. Assign a MASQUE inbound to a user. In **Clients**, use the cloud download icon to create a private link with a 1, 7, or 30 day lifetime. On the Worker page, choose **Download profile** for the JSON file or **Open in Throne** for direct import. If the Throne link handler is unavailable, choose **Copy Throne subscription link** and paste it into Throne. All options require the client and inbound to be enabled and the account to have remaining validity and quota.
 
 On `workers.dev`, the Worker delivers the profile over HTTPS and the MASQUE client connects to the configured inbound. The existing client row shows upload, download, and quota for both directly downloaded and Worker-delivered profiles. A download link expires independently of a JSON file that was previously downloaded. To stop the connection, disable the client in S-UI.
 

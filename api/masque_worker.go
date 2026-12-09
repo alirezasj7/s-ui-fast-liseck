@@ -48,6 +48,7 @@ func masqueWorkerLink(c *gin.Context) {
 func MasqueWorkerProfile(c *gin.Context) {
 	c.Header("Cache-Control", "private, no-store")
 	c.Header("Referrer-Policy", "no-referrer")
+	c.Header(service.MasqueWorkerOriginHeader, "1")
 	ticket, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
 	originKey := c.GetHeader("X-Masque-Worker")
 	if !ok || ticket == "" || originKey == "" {
