@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -57,6 +58,16 @@ func uploadMasqueWorker(ctx context.Context, baseURL, token string, config masqu
 	}
 	if config.SpectrumOrigin != "" {
 		metadata.Bindings = append(metadata.Bindings, binding{Name: "MASQUE_ORIGIN", Type: "plain_text", Text: config.SpectrumOrigin})
+	}
+	if len(config.RelayOrigins) > 0 {
+		origins, err := json.Marshal(config.RelayOrigins)
+		if err != nil {
+			return "", err
+		}
+		metadata.Bindings = append(metadata.Bindings,
+			binding{Name: "MASQUE_RELAY_ORIGINS", Type: "plain_text", Text: string(origins)},
+			binding{Name: "MASQUE_RELAY_KEY", Type: "secret_text", Text: base64.RawURLEncoding.EncodeToString(config.relayKey())},
+		)
 	}
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)

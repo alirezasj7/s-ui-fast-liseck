@@ -41,6 +41,20 @@
       required
     />
     <v-select
+      v-model="form.relayPanelInbound"
+      :items="inboundChoices"
+      :label="$t('masqueWorker.relayPanelInbound')"
+      :hint="$t('masqueWorker.relayHint')"
+      persistent-hint
+      :disabled="busy"
+    />
+    <v-select
+      v-model="form.relayWarpInbound"
+      :items="inboundChoices"
+      :label="$t('masqueWorker.relayWarpInbound')"
+      :disabled="busy"
+    />
+    <v-select
       v-model="form.spectrumInbound"
       :items="inboundChoices"
       :label="$t('masqueWorker.spectrumInbound')"
@@ -114,6 +128,8 @@ const form = ref({
   spectrumInbound: 0,
   spectrumHost: '',
   spectrumPort: 443,
+  relayPanelInbound: 0,
+  relayWarpInbound: 0,
 })
 const deployed = ref({ name: '', url: '' })
 const apiToken = ref('')
@@ -134,6 +150,8 @@ function showSettings(settings: MasqueWorkerSettings) {
     spectrumInbound: settings.spectrumInbound,
     spectrumHost: settings.spectrumHost,
     spectrumPort: settings.spectrumPort || 443,
+    relayPanelInbound: settings.relayPanelInbound || 0,
+    relayWarpInbound: settings.relayWarpInbound || 0,
   }
 }
 

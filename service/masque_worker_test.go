@@ -39,6 +39,47 @@ func TestMASQUEWorkerOriginPreflight(t *testing.T) {
 	}
 }
 
+func TestMASQUEWorkerRelayProfile(t *testing.T) {
+	config := masqueWorkerConfig{
+		MasqueWorkerSettings: MasqueWorkerSettings{
+			URL: "https://s-ui.example.workers.dev", RelayPanelInbound: 1, RelayWarpInbound: 2,
+		},
+		Key:          make([]byte, 32),
+		RelayOrigins: map[uint]string{1: "192.0.2.10:443", 2: "192.0.2.10:7443"},
+	}
+	user := &model.Client{Id: 7, CreatedAt: 123, Expiry: 9999}
+	for _, sample := range []struct {
+		id   uint
+		port uint16
+		tag  string
+	}{{1, 443, "vpn · Panel IP"}, {2, 7443, "vpn · Cloudflare WARP"}} {
+		profile := masque.Profile{
+			Server: "192.0.2.10", ServerPort: sample.port, HTTPVersion: 2, Tag: "vpn",
+			TLS: map[string]any{"server_name": "cert.example"}, Username: "7", Password: "sample",
+		}
+		if err := config.applyTransport(&profile, user, sample.id); err != nil {
+			t.Fatal(err)
+		}
+		if profile.Server != "s-ui.example.workers.dev" || profile.ServerPort != 443 ||
+			profile.WorkerRelay.URL != "wss://s-ui.example.workers.dev/masque-relay" ||
+			profile.TLS["server_name"] != "cert.example" || profile.Tag != sample.tag || profile.Username != "7" {
+			t.Fatalf("incorrect relayed profile for inbound %d", sample.id)
+		}
+		payload, signature, ok := strings.Cut(profile.WorkerRelay.Token, ".")
+		claims, err := base64.RawURLEncoding.DecodeString(payload)
+		var ticket masqueWorkerTicket
+		if !ok || err != nil || json.Unmarshal(claims, &ticket) != nil ||
+			ticket.Inbound != sample.id || ticket.Client != user.Id || ticket.Expires != user.Expiry ||
+			signature != base64.RawURLEncoding.EncodeToString(workerMAC(config.relayKey(), "relay:"+payload)) {
+			t.Fatalf("relay ticket is not scoped to the client and inbound %d", sample.id)
+		}
+	}
+	stale := masque.Profile{Server: "192.0.2.10", ServerPort: 7444, HTTPVersion: 2}
+	if err := config.applyTransport(&stale, user, 2); err == nil {
+		t.Fatal("relay profile must reject a stale destination")
+	}
+}
+
 func TestMASQUEWorkerDeploymentAndDelivery(t *testing.T) {
 	if err := database.InitDB(filepath.Join(t.TempDir(), "worker.db")); err != nil {
 		t.Fatal(err)

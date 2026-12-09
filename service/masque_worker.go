@@ -37,13 +37,15 @@ var (
 )
 
 type MasqueWorkerSettings struct {
-	AccountID       string `json:"accountId"`
-	PanelURL        string `json:"panelUrl"`
-	URL             string `json:"url"`
-	Name            string `json:"name"`
-	SpectrumInbound uint   `json:"spectrumInbound"`
-	SpectrumHost    string `json:"spectrumHost"`
-	SpectrumPort    uint16 `json:"spectrumPort"`
+	AccountID         string `json:"accountId"`
+	PanelURL          string `json:"panelUrl"`
+	URL               string `json:"url"`
+	Name              string `json:"name"`
+	SpectrumInbound   uint   `json:"spectrumInbound"`
+	SpectrumHost      string `json:"spectrumHost"`
+	SpectrumPort      uint16 `json:"spectrumPort"`
+	RelayPanelInbound uint   `json:"relayPanelInbound"`
+	RelayWarpInbound  uint   `json:"relayWarpInbound"`
 }
 
 type MasqueWorkerDeployment struct {
@@ -53,8 +55,9 @@ type MasqueWorkerDeployment struct {
 
 type masqueWorkerConfig struct {
 	MasqueWorkerSettings
-	Key            []byte `json:"key"`
-	SpectrumOrigin string `json:"spectrumOrigin,omitempty"`
+	Key            []byte          `json:"key"`
+	SpectrumOrigin string          `json:"spectrumOrigin,omitempty"`
+	RelayOrigins   map[uint]string `json:"relayOrigins,omitempty"`
 }
 
 type masqueWorkerTicket struct {
@@ -133,34 +136,36 @@ func deployMasqueWorker(ctx context.Context, req MasqueWorkerDeployment, cloudfl
 	config.PanelURL = panelURL
 	config.SpectrumInbound, config.SpectrumHost, config.SpectrumPort = 0, "", 0
 	config.SpectrumOrigin = ""
+	config.RelayPanelInbound, config.RelayWarpInbound = req.RelayPanelInbound, req.RelayWarpInbound
+	config.RelayOrigins = make(map[uint]string, 2)
+	if (req.RelayPanelInbound != 0 && req.RelayPanelInbound == req.RelayWarpInbound) ||
+		(req.SpectrumInbound != 0 && (req.SpectrumInbound == req.RelayPanelInbound || req.SpectrumInbound == req.RelayWarpInbound)) {
+		return empty, errors.New("select a different MASQUE inbound for each Worker route")
+	}
+	for _, inboundID := range []uint{req.RelayPanelInbound, req.RelayWarpInbound} {
+		if inboundID != 0 {
+			origin, err := masqueTCPOrigin(inboundID)
+			if err != nil {
+				return empty, err
+			}
+			config.RelayOrigins[inboundID] = origin
+		}
+	}
 	if req.SpectrumInbound != 0 {
 		host := strings.ToLower(strings.TrimSpace(req.SpectrumHost))
 		if !isWorkerDNSName(host) || strings.HasSuffix(host, ".workers.dev") || req.SpectrumPort == 0 {
 			return empty, errors.New("enter a Spectrum hostname and TCP edge port")
 		}
-		var inbound model.Inbound
-		err := database.GetDB().Where("id = ? AND enable = ? AND type = ?", req.SpectrumInbound, true, masque.Type).First(&inbound).Error
+		origin, err := masqueTCPOrigin(req.SpectrumInbound)
 		if err != nil {
-			return empty, errors.New("select an enabled MASQUE HTTP/2 inbound for Spectrum")
-		}
-		var options masque.Options
-		if err := json.Unmarshal(inbound.Options, &options); err != nil {
 			return empty, err
 		}
-		if options.HTTPVersion != 2 || options.PublicHost == host {
+		originHost, _, err := net.SplitHostPort(origin)
+		if err != nil || strings.EqualFold(originHost, host) {
 			return empty, errors.New("Spectrum needs an HTTP/2 inbound and a separate public MASQUE origin")
 		}
-		port := options.PublicPort
-		if port == 0 {
-			port = options.ListenPort
-		}
-		ip := net.ParseIP(options.PublicHost)
-		if port == 0 || (ip == nil && !isWorkerDNSName(options.PublicHost)) ||
-			(ip != nil && (!ip.IsGlobalUnicast() || ip.IsPrivate())) {
-			return empty, errors.New("the MASQUE inbound needs a public IP or DNS-only hostname and public TCP port")
-		}
 		config.SpectrumInbound, config.SpectrumHost, config.SpectrumPort = req.SpectrumInbound, host, req.SpectrumPort
-		config.SpectrumOrigin = net.JoinHostPort(options.PublicHost, strconv.Itoa(int(port)))
+		config.SpectrumOrigin = origin
 	}
 	config.URL, err = uploadMasqueWorker(ctx, cloudflareURL, token, config)
 	if err != nil {
@@ -174,6 +179,27 @@ func deployMasqueWorker(ctx context.Context, req MasqueWorkerDeployment, cloudfl
 		return empty, err
 	}
 	return config.MasqueWorkerSettings, nil
+}
+
+func masqueTCPOrigin(inboundID uint) (string, error) {
+	var inbound model.Inbound
+	if err := database.GetDB().Where("id = ? AND enable = ? AND type = ?", inboundID, true, masque.Type).First(&inbound).Error; err != nil {
+		return "", errors.New("select an enabled MASQUE HTTP/2 inbound for the Worker")
+	}
+	var options masque.Options
+	if err := json.Unmarshal(inbound.Options, &options); err != nil {
+		return "", err
+	}
+	port := options.PublicPort
+	if port == 0 {
+		port = options.ListenPort
+	}
+	ip := net.ParseIP(options.PublicHost)
+	if options.HTTPVersion != 2 || port == 0 || (ip == nil && !isWorkerDNSName(options.PublicHost)) ||
+		(ip != nil && (!ip.IsGlobalUnicast() || ip.IsPrivate())) {
+		return "", errors.New("the Worker needs a MASQUE HTTP/2 inbound with a public IP or DNS-only hostname and TCP port")
+	}
+	return net.JoinHostPort(options.PublicHost, strconv.Itoa(int(port))), nil
 }
 
 func checkMasqueWorkerOrigin(ctx context.Context, client *http.Client, profileURL string) error {
@@ -214,6 +240,10 @@ func (c masqueWorkerConfig) originKey() string {
 	return base64.RawURLEncoding.EncodeToString(workerMAC(c.Key, "worker-origin"))
 }
 
+func (c masqueWorkerConfig) relayKey() []byte {
+	return workerMAC(c.Key, "worker-relay-key")
+}
+
 func (MasqueWorkerService) Link(clientID, inboundID uint, days int) (string, error) {
 	if days < 1 || days > 30 {
 		return "", errors.New("MASQUE Worker link validity must be between 1 and 30 days")
@@ -233,7 +263,7 @@ func (MasqueWorkerService) Link(clientID, inboundID uint, days int) (string, err
 	if err != nil {
 		return "", errWorkerProfileUnavailable
 	}
-	if err := config.applySpectrum(profile, inboundID); err != nil {
+	if err := config.applyTransport(profile, client, inboundID); err != nil {
 		return "", err
 	}
 	expires := time.Now().Add(time.Duration(days) * 24 * time.Hour).Unix()
@@ -280,17 +310,44 @@ func (MasqueWorkerService) Profile(originKey, ticket string) ([]byte, error) {
 	if err != nil {
 		return nil, errWorkerProfileUnavailable
 	}
-	if err := config.applySpectrum(profile, claims.Inbound); err != nil {
+	if err := config.applyTransport(profile, client, claims.Inbound); err != nil {
 		return nil, errWorkerProfileUnavailable
 	}
 	return json.MarshalIndent(profile, "", "  ")
 }
 
-func (c masqueWorkerConfig) applySpectrum(profile *masque.Profile, inboundID uint) error {
+func (c masqueWorkerConfig) applyTransport(profile *masque.Profile, client *model.Client, inboundID uint) error {
+	endpoint := net.JoinHostPort(profile.Server, strconv.Itoa(int(profile.ServerPort)))
+	if relay := c.RelayOrigins[inboundID]; relay != "" {
+		if profile.HTTPVersion != 2 || endpoint != relay {
+			return errors.New("the MASQUE inbound changed; redeploy the Worker to update its relay origin")
+		}
+		claims, err := json.Marshal(masqueWorkerTicket{Client: client.Id, Inbound: inboundID, ClientCreated: client.CreatedAt, Expires: client.Expiry})
+		if err != nil {
+			return err
+		}
+		encode := base64.RawURLEncoding.EncodeToString
+		payload := encode(claims)
+		profile.WorkerRelay = &masque.WorkerRelay{
+			URL:   "wss://" + strings.TrimPrefix(c.URL, "https://") + "/masque-relay",
+			Token: payload + "." + encode(workerMAC(c.relayKey(), "relay:"+payload)),
+		}
+		workerURL, err := url.Parse(c.URL)
+		if err != nil {
+			return err
+		}
+		profile.Server, profile.ServerPort = workerURL.Hostname(), 443
+		if inboundID == c.RelayPanelInbound {
+			profile.Tag += " · Panel IP"
+		} else {
+			profile.Tag += " · Cloudflare WARP"
+		}
+		return nil
+	}
 	if c.SpectrumInbound != inboundID {
 		return nil
 	}
-	if profile.HTTPVersion != 2 || net.JoinHostPort(profile.Server, strconv.Itoa(int(profile.ServerPort))) != c.SpectrumOrigin {
+	if profile.HTTPVersion != 2 || endpoint != c.SpectrumOrigin {
 		return errors.New("the MASQUE inbound changed; redeploy the Worker to update its Spectrum origin")
 	}
 	// Spectrum passes encrypted TCP through, so the existing TLS SNI and pins

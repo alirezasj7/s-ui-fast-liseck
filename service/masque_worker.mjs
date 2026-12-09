@@ -8,6 +8,7 @@ const responseHeaders = {
 };
 const ticketPattern = /^[A-Za-z0-9_-]{1,212}\.[A-Za-z0-9_-]{43}$/;
 const subscriptionPath = "/subscription/";
+const relayPath = "/masque-relay";
 
 const page = `<!doctype html>
 <html lang="en">
@@ -97,6 +98,7 @@ button.addEventListener("click", async () => {
 export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
+    if (path === relayPath) return relayMASQUE(request, env);
     if (request.method === "GET" && path === "/") {
       return new Response(page, { headers: { ...responseHeaders, "Content-Type": "text/html; charset=utf-8" } });
     }
@@ -146,3 +148,78 @@ export default {
     }
   },
 };
+
+function decodeBase64URL(value) {
+  return Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), char => char.charCodeAt(0));
+}
+
+async function relayMASQUE(request, env) {
+  if (request.method !== "GET" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+    return new Response(null, { status: 404, headers: responseHeaders });
+  }
+  const authorization = request.headers.get("Authorization") ?? "";
+  const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+  let destination;
+  try {
+    if (env.MASQUE_RELAY_KEY && ticketPattern.test(token)) {
+      const [payload, signature] = token.split(".");
+      const key = await crypto.subtle.importKey("raw", decodeBase64URL(env.MASQUE_RELAY_KEY),
+        { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+      if (await crypto.subtle.verify("HMAC", key, decodeBase64URL(signature), new TextEncoder().encode("relay:" + payload))) {
+        const claims = JSON.parse(new TextDecoder().decode(decodeBase64URL(payload)));
+        if (Number.isSafeInteger(claims.i) && Number.isSafeInteger(claims.c) && claims.c > 0 &&
+            (claims.e === 0 || (Number.isSafeInteger(claims.e) && claims.e * 1000 > Date.now()))) {
+          destination = JSON.parse(env.MASQUE_RELAY_ORIGINS)[claims.i];
+        }
+      }
+    }
+  } catch {
+    // Invalid tokens do not reveal which inbounds are configured.
+  }
+  if (typeof destination !== "string" || !destination) {
+    return new Response(null, { status: 404, headers: responseHeaders });
+  }
+
+  let origin;
+  try {
+    origin = openSocket(destination);
+  } catch {
+    return new Response(null, { status: 502, headers: responseHeaders });
+  }
+  const { 0: client, 1: server } = new WebSocketPair();
+  server.binaryType = "arraybuffer";
+  server.accept();
+  const writer = origin.writable.getWriter();
+  const maxPending = 4 * 1024 * 1024;
+  let pending = 0;
+  let closed = false;
+  function close(code) {
+    if (closed) return;
+    closed = true;
+    if (server.readyState === WebSocket.OPEN) server.close(code);
+    void origin.close().catch(() => {});
+  }
+  server.addEventListener("message", event => {
+    if (closed) return;
+    const data = event.data;
+    if (!(data instanceof ArrayBuffer) || !data.byteLength || pending + data.byteLength > maxPending) {
+      close(1009);
+      return;
+    }
+    pending += data.byteLength;
+    void writer.write(new Uint8Array(data)).then(
+      () => { pending -= data.byteLength; },
+      () => close(1011),
+    );
+  });
+  server.addEventListener("close", () => close(1000));
+  server.addEventListener("error", () => close(1011));
+  void origin.opened.catch(() => close(1011));
+  void origin.closed.catch(() => close(1011));
+  void origin.readable.pipeTo(new WritableStream({
+    write(data) {
+      if (!closed) server.send(data);
+    },
+  })).then(() => close(1000), () => close(1011));
+  return new Response(null, { status: 101, webSocket: client });
+}

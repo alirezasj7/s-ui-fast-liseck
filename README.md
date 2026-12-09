@@ -46,6 +46,14 @@ Existing MASQUE HTTP/2 profiles and installed Throne clients work after upgradin
 
 On `workers.dev`, the Worker delivers the profile over HTTPS and the MASQUE client connects to the configured inbound. The existing client row shows upload, download, and quota for both directly downloaded and Worker-delivered profiles. A download link expires independently of a JSON file that was previously downloaded. To stop the connection, disable the client in S-UI.
 
+#### WebSocket relay on workers.dev
+
+1. Create two MASQUE **HTTP/2** inbounds with reachable public TCP ports. Under **Routing**, route one to a Direct outbound and the other to a Cloudflare WARP endpoint. Assign both inbounds to the client who should receive both profiles.
+2. In **Settings → MASQUE Worker**, select the two inbounds under **Worker WebSocket with panel IP** and **Worker WebSocket with Cloudflare WARP**. Deploy the Worker. In **Clients**, use the cloud button next to each inbound to get its profile link.
+3. Import with an updated Throne Fast Liseck core that supports `worker_relay`. The client connects over WebSocket to the Worker. The Worker forwards the encrypted MASQUE session to the selected inbound. The same client row tracks the combined traffic and quota.
+
+The WARP profile uses the public IP assigned to the WARP endpoint. Its reported country varies with that endpoint and Cloudflare's location mapping. Changes to an inbound's public host or port require redeploying the Worker.
+
 #### Send MASQUE traffic through the Worker
 
 1. Select an enabled MASQUE **HTTP/2** inbound in the Worker settings. Its public TCP endpoint must be reachable by Cloudflare and use a public IP or a DNS-only hostname. Change the inbound endpoint in S-UI first and redeploy the Worker whenever the origin host or port changes.

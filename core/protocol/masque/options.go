@@ -46,6 +46,12 @@ type Profile struct {
 	HTTPVersion    int            `json:"http_version,omitempty"`
 	TLS            map[string]any `json:"tls"`
 	UDPPadding1510 bool           `json:"udp_padding_1510"`
+	WorkerRelay    *WorkerRelay   `json:"worker_relay,omitempty"`
+}
+
+type WorkerRelay struct {
+	URL   string `json:"url"`
+	Token string `json:"token"`
 }
 
 func (u User) Username() string {

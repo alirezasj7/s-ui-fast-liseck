@@ -6,4 +6,6 @@ export interface MasqueWorkerSettings {
   spectrumInbound: number
   spectrumHost: string
   spectrumPort: number
+  relayPanelInbound: number
+  relayWarpInbound: number
 }
