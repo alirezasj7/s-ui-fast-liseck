@@ -71,6 +71,10 @@ func (a *APIHandler) postHandler(c *gin.Context) {
 		a.ApiService.Upgrade(c)
 	case "getCertPing":
 		a.ApiService.GetCertPing(c)
+	case "deployMasqueWorker":
+		deployMasqueWorker(c)
+	case "masqueWorkerLink":
+		masqueWorkerLink(c)
 	default:
 		jsonMsg(c, "failed", common.NewError("unknown action: ", action))
 	}
@@ -82,6 +86,8 @@ func (a *APIHandler) getHandler(c *gin.Context) {
 	switch action {
 	case "logout":
 		a.ApiService.Logout(c)
+	case "masqueWorker":
+		getMasqueWorker(c)
 	case "masque":
 		c.Header("Cache-Control", "no-store")
 		client, clientErr := strconv.ParseUint(c.Query("client"), 10, 32)

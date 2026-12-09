@@ -56,7 +56,58 @@
       </v-card-actions>
     </v-card>
   </v-dialog>
-  <ClientEditBulk 
+  <v-dialog
+    :model-value="workerShare !== null"
+    max-width="520"
+    @update:model-value="workerShare = null"
+  >
+    <v-card
+      v-if="workerShare"
+      :title="$t('masqueWorker.share')"
+      :subtitle="workerShare.client.name + ' · ' + workerShare.inbound.tag"
+    >
+      <v-card-text>
+        <v-select
+          v-model="workerShare.days"
+          :items="workerLinkDays"
+          :label="$t('masqueWorker.validity')"
+          :disabled="workerShare.loading"
+          @update:model-value="workerShare.url = ''"
+        />
+        <v-text-field
+          v-if="workerShare.url"
+          :model-value="workerShare.url"
+          :label="$t('masqueWorker.link')"
+          dir="ltr"
+          readonly
+          @focus="selectWorkerLink"
+        />
+      </v-card-text>
+      <v-card-actions>
+        <v-spacer />
+        <v-btn @click="workerShare = null">
+          {{ $t('actions.close') }}
+        </v-btn>
+        <v-btn
+          v-if="workerShare.url"
+          variant="tonal"
+          prepend-icon="mdi-content-copy"
+          @click="copyWorkerLink"
+        >
+          {{ workerShare.copied ? $t('masqueWorker.copied') : $t('masqueWorker.copy') }}
+        </v-btn>
+        <v-btn
+          v-else
+          color="primary"
+          :loading="workerShare.loading"
+          @click="createWorkerLink"
+        >
+          {{ $t('masqueWorker.createLink') }}
+        </v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
+  <ClientEditBulk
     v-model="editBulkModal"
     :visible="editBulkModal"
     :inbound-tags="inboundTags"
@@ -459,6 +510,19 @@
             size="small"
             variant="text"
           />
+          <template v-if="hasMasqueWorker">
+            <v-btn
+              v-for="masque in assignedInbounds(item, 'masque')"
+              :key="'worker-' + masque.id"
+              :aria-label="$t('masqueWorker.share') + ' ' + masque.tag"
+              :title="$t('masqueWorker.share') + ' ' + masque.tag"
+              class="me-2"
+              icon="mdi-cloud-download-outline"
+              size="small"
+              variant="text"
+              @click="workerShare = { client: item, inbound: masque, days: 7, url: '', loading: false, copied: false }"
+            />
+          </template>
           <v-icon
             :aria-label="$t('a11y.qrCode')"
             class="me-2"
@@ -493,11 +557,12 @@ import Stats from '@/layouts/modals/Stats.vue'
 import Sessions from '@/layouts/modals/Sessions.vue'
 import { Client } from '@/types/clients'
 import { Inbound } from '@/types/inbounds'
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { HumanReadable } from '@/plugins/utils'
 import { i18n, locale } from '@/locales'
 import { useDisplay } from 'vuetify'
 import HttpUtils from '@/plugins/httputil'
+import type { MasqueWorkerSettings } from '@/types/masqueWorker'
 
 const { smAndDown } = useDisplay()
 
@@ -514,6 +579,52 @@ const clients = computed((): ClientRow[] => {
 })
 
 const fastLiseckDownload = ref<{ client: ClientRow, inbound: Inbound, device: number, padding: number } | null>(null)
+const hasMasqueWorker = ref(false)
+const workerShare = ref<{
+  client: ClientRow, inbound: Inbound, days: number, url: string, loading: boolean, copied: boolean
+} | null>(null)
+const workerLinkDays = computed(() => [1, 7, 30].map(days => ({
+  title: i18n.global.t('masqueWorker.days', { days }),
+  value: days,
+})))
+
+onMounted(async () => {
+  const response = await HttpUtils.get<MasqueWorkerSettings>('api/masqueWorker')
+  hasMasqueWorker.value = response.success && !!response.obj?.url
+})
+
+async function createWorkerLink() {
+  const share = workerShare.value
+  if (!share || share.loading) return
+  share.loading = true
+  share.copied = false
+  try {
+    const response = await HttpUtils.post<string>('api/masqueWorkerLink', {
+      client: share.client.id,
+      inbound: share.inbound.id,
+      days: share.days,
+    }, { headers: { 'Content-Type': 'application/json' } })
+    if (response.success) share.url = response.obj
+  } finally {
+    share.loading = false
+  }
+}
+
+function selectWorkerLink(event: FocusEvent) {
+  if (event.target instanceof HTMLInputElement) event.target.select()
+}
+
+async function copyWorkerLink() {
+  const share = workerShare.value
+  if (!share?.url) return
+  try {
+    await navigator.clipboard.writeText(share.url)
+    share.copied = true
+  } catch {
+    // The readonly field also supports selection on panels served over HTTP.
+  }
+}
+
 const fastLiseckDeviceChoices = computed(() =>
   Array.from({ length: fastLiseckDownload.value?.client.fastLiseckDevices ?? 1 }, (_, index) => index + 1).map(device => ({
     title: i18n.global.t('fastLiseck.deviceNumber', { number: device }),

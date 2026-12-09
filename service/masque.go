@@ -99,11 +99,26 @@ func masqueUsers(db *gorm.DB, condition string, args []any, inbound map[string]i
 }
 
 func (s *InboundService) MasqueProfile(clientID, inboundID uint) ([]byte, error) {
-	db := database.GetDB()
-	var client model.Client
-	if err := db.Where("id = ? AND enable = ? AND (expiry = 0 OR expiry > unixepoch())", clientID, true).First(&client).Error; err != nil {
+	client, err := loadMasqueClient(clientID)
+	if err != nil {
 		return nil, err
 	}
+	profile, err := masqueProfileForClient(client, inboundID)
+	if err != nil {
+		return nil, err
+	}
+	return json.MarshalIndent(profile, "", "  ")
+}
+
+func loadMasqueClient(clientID uint) (*model.Client, error) {
+	var client model.Client
+	if err := database.GetDB().Where("id = ? AND enable = ? AND (expiry = 0 OR expiry > unixepoch())", clientID, true).First(&client).Error; err != nil {
+		return nil, err
+	}
+	return &client, nil
+}
+
+func masqueProfileForClient(client *model.Client, inboundID uint) (*masque.Profile, error) {
 	var assigned []uint
 	if err := json.Unmarshal(client.Inbounds, &assigned); err != nil {
 		return nil, err
@@ -112,7 +127,7 @@ func (s *InboundService) MasqueProfile(clientID, inboundID uint) ([]byte, error)
 		return nil, gorm.ErrRecordNotFound
 	}
 	var in model.Inbound
-	if err := db.Preload("Tls").Where("id = ? AND enable = ? AND type = ?", inboundID, true, masque.Type).First(&in).Error; err != nil {
+	if err := database.GetDB().Preload("Tls").Where("id = ? AND enable = ? AND type = ?", inboundID, true, masque.Type).First(&in).Error; err != nil {
 		return nil, err
 	}
 	var options masque.Options
@@ -142,9 +157,9 @@ func (s *InboundService) MasqueProfile(clientID, inboundID uint) ([]byte, error)
 	if options.ServerName != "" {
 		tls["server_name"] = options.ServerName
 	}
-	return json.MarshalIndent(masque.Profile{
+	return &masque.Profile{
 		Server: options.PublicHost, ServerPort: port, Tag: in.Tag, Path: masque.Path,
 		Username: user.Username(), Password: user.Password, MTU: masque.MTU, TLS: tls,
 		HTTPVersion: options.HTTPVersion, UDPPadding1510: options.HTTPVersion != 2 && options.UDPPadding1510,
-	}, "", "  ")
+	}, nil
 }

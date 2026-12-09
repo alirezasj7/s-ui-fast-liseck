@@ -5,7 +5,9 @@ package service
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
@@ -13,6 +15,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,8 +24,13 @@ import (
 	"github.com/alireza0/s-ui/core/protocol/masque"
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
+	"github.com/quic-go/quic-go/quicvarint"
+	"github.com/sagernet/gvisor/pkg/tcpip"
+	"github.com/sagernet/gvisor/pkg/tcpip/header"
 	"github.com/sagernet/sing-box/option"
 	M "github.com/sagernet/sing/common/metadata"
+	"golang.org/x/net/http2"
+	"golang.org/x/net/http2/hpack"
 )
 
 func TestMASQUEHTTP2ProfileSettings(t *testing.T) {
@@ -81,6 +90,14 @@ func TestMASQUEHTTP2ProfileSettings(t *testing.T) {
 }
 
 func TestMASQUEPanelRoundTrip(t *testing.T) {
+	testMASQUEPanelRoundTrip(t, false)
+}
+
+func TestMASQUEWorkerSpectrumRoundTrip(t *testing.T) {
+	testMASQUEPanelRoundTrip(t, true)
+}
+
+func testMASQUEPanelRoundTrip(t *testing.T, spectrum bool) {
 	s := enableTestService(t)
 	db := database.GetDB()
 	sqlDB, err := db.DB()
@@ -126,16 +143,31 @@ func TestMASQUEPanelRoundTrip(t *testing.T) {
 			udpEcho.WriteToUDP(data[:n], peer)
 		}
 	}()
-	reservation, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	var address net.Addr
+	version := 3
+	if spectrum {
+		version = 2
+		listener, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		address = listener.Addr()
+		listener.Close()
+	} else {
+		reservation, err := net.ListenPacket("udp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		address = reservation.LocalAddr()
+		reservation.Close()
+	}
+	_, port, err := net.SplitHostPort(address.String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	port := reservation.LocalAddr().(*net.UDPAddr).Port
-	reservation.Close()
-	t.Logf("MASQUE server UDP port %d", port)
 	saveInbound(t, s, "new", string(toJSON(map[string]any{
-		"type": masque.Type, "tag": "vpn", "listen": "127.0.0.1", "listen_port": port,
-		"public_host": "127.0.0.1", "tls_id": certRecord.Id, "udp_padding_1510": true,
+		"type": masque.Type, "tag": "vpn", "listen": "127.0.0.1", "listen_port": json.Number(port),
+		"public_host": "127.0.0.1", "tls_id": certRecord.Id, "udp_padding_1510": true, "http_version": version,
 	})))
 	var in model.Inbound
 	if err := db.Where("tag = ?", "vpn").First(&in).Error; err != nil {
@@ -153,6 +185,34 @@ func TestMASQUEPanelRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	worker := MasqueWorkerService{}
+	var ticket string
+	var workerConfig masqueWorkerConfig
+	if version == 2 {
+		edge, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer edge.Close()
+		go relayMASQUETestConnections(edge, address.String())
+		workerConfig = masqueWorkerConfig{
+			MasqueWorkerSettings: MasqueWorkerSettings{URL: "https://example.workers.dev", SpectrumInbound: in.Id,
+				SpectrumHost: "127.0.0.1", SpectrumPort: uint16(edge.Addr().(*net.TCPAddr).Port)},
+			Key: make([]byte, 32), SpectrumOrigin: address.String(),
+		}
+		if err := (&SettingService{}).saveSetting(masqueWorkerKey, string(toJSON(workerConfig))); err != nil {
+			t.Fatal(err)
+		}
+		link, err := worker.Link(user.Id, in.Id, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, ticket, _ = strings.Cut(link, "#")
+		profile, err = worker.Profile(workerConfig.originKey(), ticket)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	route := fmt.Sprintf(`{"log":{"level":"warn"},"route":{"rules":[
 		{"inbound":"vpn","auth_user":"masque-user","network":"tcp","action":"route","outbound":"direct","override_address":"127.0.0.1","override_port":%d},
 		{"inbound":"vpn","auth_user":"masque-user","network":"udp","action":"route","outbound":"direct","override_address":"127.0.0.1","override_port":%d},
@@ -162,9 +222,44 @@ func TestMASQUEPanelRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := corePtr.Start(*config); err != nil {
+		if spectrum && strings.Contains(err.Error(), "this build does not enable HTTP/2 Extended CONNECT") {
+			t.Skip(err)
+		}
 		t.Fatal(err)
 	}
 	defer corePtr.Stop()
+	message := []byte("MASQUE UDP echo")
+	if version == 2 {
+		testMASQUEH2Datagram(t, profile, httpOrigin.Client(), message)
+	} else {
+		testMASQUEH3RoundTrip(t, profile, httpOrigin, message)
+	}
+	if err := (&StatsService{}).SaveStats(true, 60); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.First(&user, user.Id).Error; err != nil {
+		t.Fatal(err)
+	}
+	if user.Up < int64(len(message)) || user.Down < int64(len(message)) {
+		t.Fatal("panel did not attribute upload and download to the MASQUE account")
+	}
+	if ticket != "" {
+		if err := db.Model(&user).Update("volume", user.Up+user.Down-1).Error; err != nil {
+			t.Fatal(err)
+		}
+		if _, err := (&ClientService{}).DepleteClients(); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.First(&user, user.Id).Error; err != nil || user.Enable {
+			t.Fatal("quota depletion did not disable the MASQUE account")
+		}
+		if _, err := worker.Profile(workerConfig.originKey(), ticket); err == nil {
+			t.Fatal("download still works after quota depletion")
+		}
+	}
+}
+
+func testMASQUEH3RoundTrip(t *testing.T, profile []byte, httpOrigin *httptest.Server, message []byte) {
 	var outbound map[string]any
 	if err := json.Unmarshal(profile, &outbound); err != nil {
 		t.Fatal(err)
@@ -175,7 +270,11 @@ func TestMASQUEPanelRoundTrip(t *testing.T) {
 	ctx := core.Context(t.Context(), core.InboundRegistry(), egress, core.EndpointRegistry(),
 		core.DNSTransportRegistry(), core.ServiceRegistry(), core.CertificateProviderRegistry())
 	var options option.Options
-	if err := options.UnmarshalJSONContext(ctx, toJSON(map[string]any{"outbounds": []any{outbound}})); err != nil {
+	clientJSON, err := json.Marshal(map[string]any{"outbounds": []any{outbound}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := options.UnmarshalJSONContext(ctx, clientJSON); err != nil {
 		t.Fatal(err)
 	}
 	client, err := core.NewBox(core.Options{Context: ctx, Options: options})
@@ -219,7 +318,6 @@ func TestMASQUEPanelRoundTrip(t *testing.T) {
 	}
 	defer udp.Close()
 	udp.SetDeadline(time.Now().Add(4 * time.Second))
-	message := []byte("MASQUE UDP echo")
 	if _, err := udp.Write(message); err != nil {
 		t.Fatal(err)
 	}
@@ -227,17 +325,138 @@ func TestMASQUEPanelRoundTrip(t *testing.T) {
 	if _, err := io.ReadFull(udp, response); err != nil || !bytes.Equal(response, message) {
 		t.Fatalf("routed MASQUE UDP echo failed: %v", err)
 	}
-	var directions [2]bool
-	for _, row := range *corePtr.GetInstance().SessionTracker().GetStats() {
-		if row.Resource == "user" && row.Tag == user.Name && row.Traffic >= int64(len(message)) {
-			if row.Direction {
-				directions[1] = true
-			} else {
-				directions[0] = true
+}
+
+func testMASQUEH2Datagram(t *testing.T, raw []byte, originClient *http.Client, message []byte) {
+	t.Helper()
+	var profile masque.Profile
+	if err := json.Unmarshal(raw, &profile); err != nil {
+		t.Fatal(err)
+	}
+	tlsConfig := originClient.Transport.(*http.Transport).TLSClientConfig.Clone()
+	tlsConfig.ServerName = profile.TLS["server_name"].(string)
+	tlsConfig.NextProtos = []string{"h2"}
+	address := net.JoinHostPort(profile.Server, strconv.Itoa(int(profile.ServerPort)))
+	conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", address, tlsConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(5 * time.Second))
+	if conn.ConnectionState().NegotiatedProtocol != "h2" {
+		t.Fatal("the TCP relay did not preserve MASQUE TLS and ALPN")
+	}
+	if _, err := io.WriteString(conn, http2.ClientPreface); err != nil {
+		t.Fatal(err)
+	}
+	framer := http2.NewFramer(conn, conn)
+	framer.ReadMetaHeaders = hpack.NewDecoder(4096, nil)
+	if err := framer.WriteSettings(); err != nil {
+		t.Fatal(err)
+	}
+	var block bytes.Buffer
+	hpackEncoder := hpack.NewEncoder(&block)
+	for _, field := range []hpack.HeaderField{
+		{Name: ":method", Value: "CONNECT"},
+		{Name: ":scheme", Value: "https"},
+		{Name: ":authority", Value: address},
+		{Name: ":path", Value: profile.Path},
+		{Name: ":protocol", Value: "connect-ip"},
+		{Name: "capsule-protocol", Value: "?1"},
+		{Name: "proxy-authorization", Value: "Basic " + base64.StdEncoding.EncodeToString([]byte(profile.Username+":"+profile.Password))},
+	} {
+		if err := hpackEncoder.WriteField(field); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := framer.WriteHeaders(http2.HeadersFrameParam{StreamID: 1, EndHeaders: true, BlockFragment: block.Bytes()}); err != nil {
+		t.Fatal(err)
+	}
+	readData := func() []byte {
+		t.Helper()
+		for {
+			frame, err := framer.ReadFrame()
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch frame := frame.(type) {
+			case *http2.SettingsFrame:
+				if !frame.IsAck() {
+					if err := framer.WriteSettingsAck(); err != nil {
+						t.Fatal(err)
+					}
+				}
+			case *http2.MetaHeadersFrame:
+				if frame.PseudoValue("status") != "200" {
+					t.Fatalf("MASQUE HTTP/2 CONNECT: %s", frame.PseudoValue("status"))
+				}
+			case *http2.RSTStreamFrame:
+				t.Fatalf("MASQUE HTTP/2 CONNECT reset: %s", frame.ErrCode)
+			case *http2.DataFrame:
+				return frame.Data()
 			}
 		}
 	}
-	if !directions[0] || !directions[1] {
-		t.Fatal("panel did not attribute upload and download to the MASQUE account")
+	readCapsule := func(reader *bytes.Reader) (uint64, []byte) {
+		t.Helper()
+		kind, err := quicvarint.Read(reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		size, err := quicvarint.Read(reader)
+		if err != nil || size > 65535 {
+			t.Fatalf("invalid MASQUE capsule length: %d (%v)", size, err)
+		}
+		data := make([]byte, size)
+		if _, err := io.ReadFull(reader, data); err != nil {
+			t.Fatal(err)
+		}
+		return kind, data
+	}
+	kind, assignment := readCapsule(bytes.NewReader(readData()))
+	if kind != 1 || len(assignment) != 7 || assignment[1] != 4 {
+		t.Fatalf("unexpected IPv4 address assignment: %x", assignment)
+	}
+	packet := make([]byte, header.IPv4MinimumSize+header.UDPMinimumSize+len(message))
+	ip := header.IPv4(packet)
+	ip.Encode(&header.IPv4Fields{
+		TotalLength: uint16(len(packet)), TTL: 64, Protocol: uint8(header.UDPProtocolNumber),
+		SrcAddr: tcpip.AddrFrom4Slice(assignment[2:6]), DstAddr: tcpip.AddrFrom4([4]byte{192, 0, 2, 1}),
+	})
+	ip.SetChecksum(^ip.CalculateChecksum())
+	udp := header.UDP(ip.Payload())
+	udp.Encode(&header.UDPFields{SrcPort: 49152, DstPort: 53, Length: uint16(len(ip.Payload()))})
+	copy(udp.Payload(), message)
+	capsule := quicvarint.Append([]byte{0}, uint64(len(packet)+1))
+	capsule = append(append(capsule, 0), packet...)
+	if err := framer.WriteData(1, false, capsule); err != nil {
+		t.Fatal(err)
+	}
+	kind, data := readCapsule(bytes.NewReader(readData()))
+	if kind != 0 || len(data) != 1+len(packet) || data[0] != 0 ||
+		!bytes.Equal(header.UDP(header.IPv4(data[1:]).Payload()).Payload(), message) {
+		t.Fatalf("unexpected MASQUE HTTP/2 UDP response: %x", data)
+	}
+}
+
+func relayMASQUETestConnections(listener net.Listener, target string) {
+	for {
+		client, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		go func() {
+			defer client.Close()
+			origin, err := net.DialTimeout("tcp", target, 4*time.Second)
+			if err != nil {
+				return
+			}
+			defer origin.Close()
+			go func() {
+				defer origin.(*net.TCPConn).CloseWrite()
+				io.Copy(origin, client)
+			}()
+			io.Copy(client, origin)
+		}()
 	}
 }

@@ -156,6 +156,7 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	// CORS preflight it never answers.
 	group_api := engine.Group(base_url+"api", middleware.SameOrigin())
 	api.NewAPIHandler(group_api, apiv2)
+	engine.GET(base_url+service.MasqueWorkerProfilePath, api.MasqueWorkerProfile)
 
 	// Serve index.html as the entry point
 	// Handle all other routes by serving index.html

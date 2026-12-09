@@ -18,9 +18,13 @@
       <v-tab value="t4">
         {{ $t('setting.clashSub') }}
       </v-tab>
+      <v-tab value="masque-worker">
+        {{ $t('masqueWorker.title') }}
+      </v-tab>
     </v-tabs>
     <v-card-text>
       <v-row
+        v-if="tab !== 'masque-worker'"
         align="center"
         justify="center"
         style="margin-bottom: 10px;"
@@ -384,6 +388,9 @@
         <v-window-item value="t4">
           <SubClashExtVue :settings="settings" />
         </v-window-item>
+        <v-window-item value="masque-worker">
+          <MasqueWorkerSettings />
+        </v-window-item>
       </v-window>
     </v-card-text>
   </v-card>
@@ -393,6 +400,7 @@
 import { i18n } from '@/locales'
 import { Ref, computed, inject, onMounted, ref } from 'vue'
 import HttpUtils from '@/plugins/httputil'
+import MasqueWorkerSettings from '@/components/MasqueWorkerSettings.vue'
 import { FindDiff } from '@/plugins/utils'
 import SubJsonExtVue from '@/components/SubJsonExt.vue'
 import SubClashExtVue from '@/components/SubClashExt.vue'
