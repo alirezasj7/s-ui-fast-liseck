@@ -36,6 +36,8 @@ Shadowsocks follows the panel's routing rules and default outbound. If a port ac
 
 Both transports carry IPv4 CONNECT-IP traffic and follow the panel's inbound rules, outbound selection, and per-user traffic accounting.
 
+Existing MASQUE HTTP/2 profiles and installed Throne clients work after upgrading the panel to 1.6.26. Reconnect to use the faster server. Download a fresh JSON profile if you change the transport, public endpoint, or SNI.
+
 ## Add a Fast Liseck user
 
 1. Open **Inbounds → Add → Fast Liseck (WireGuard)**. Enter the public IP or hostname and the local UDP listen port (9091 by default). If your provider forwards a different external UDP port, enter it under **Public UDP port**. For a mapping of external 3528 to local 9091, the panel listens on 9091 and downloads advertise 3528. Allow UDP in the server and hosting firewall. Use a DNS-only record when a web proxy/CDN cannot forward UDP.

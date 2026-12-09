@@ -41,7 +41,7 @@ jobs:
         run: |
           set -euo pipefail
           tags=with_quic,with_utls,with_gvisor,with_acme,badlinkname,tfogo_checklinkname0
-          go test -tags "$tags" -ldflags '-checklinkname=0' ./core/protocol/fastliseck ./service ./api ./util -run 'FastLiseck|SS2022UDPPaddingRoundTrip|Shadowsocks2022Export|InboundPortChange|RetiredHysteria1|MASQUE'
+          go test -tags "$tags" -ldflags '-checklinkname=0' ./core/protocol/fastliseck ./core/protocol/masque ./service ./api ./util -run 'FastLiseck|SS2022UDPPaddingRoundTrip|Shadowsocks2022Export|InboundPortChange|RetiredHysteria1|MASQUE'
           mkdir s-ui
           go build -trimpath -tags "$tags" -ldflags "-s -w -checklinkname=0 -linkmode external -extldflags '-static'" -o s-ui/sui .
           CGO_ENABLED=0 go build -trimpath -tags with_gvisor -ldflags '-s -w' -o s-ui/masque-client ./cmd/masque-client

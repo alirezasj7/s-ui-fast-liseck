@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/quic-go/quic-go/quicvarint"
@@ -19,6 +20,8 @@ const (
 	capsuleDatagram = 0
 	capsuleAssign   = 1
 	capsuleRoutes   = 3
+	h2QueuePackets  = 1024
+	h2BatchPackets  = 12
 )
 
 func (h *Inbound) startH2(scope *adapter.Scope, config *tls.Config) error {
@@ -34,6 +37,10 @@ func (h *Inbound) startH2(scope *adapter.Scope, config *tls.Config) error {
 	server := &http.Server{
 		Handler: http.HandlerFunc(h.serveConnectIP), TLSConfig: config, Protocols: protocols,
 		ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 8192,
+		HTTP2: &http.HTTP2Config{
+			MaxReceiveBufferPerStream:     2 << 20,
+			MaxReceiveBufferPerConnection: 4 << 20,
+		},
 	}
 	scope.Add(server.Close)
 	go h.sendPackets()
@@ -51,10 +58,11 @@ type h2Stream struct {
 	output chan []byte
 	done   chan struct{}
 	once   sync.Once
+	drops  atomic.Uint64
 }
 
 func (h *Inbound) serveH2(w http.ResponseWriter, r *http.Request, address netip.Addr, session *session) {
-	link := &h2Stream{body: r.Body, input: bufio.NewReader(r.Body), output: make(chan []byte, 64), done: make(chan struct{})}
+	link := &h2Stream{body: r.Body, input: bufio.NewReaderSize(r.Body, 16<<10), output: make(chan []byte, h2QueuePackets), done: make(chan struct{})}
 	defer link.Close()
 	if !h.attachSession(address, session, link) {
 		w.WriteHeader(http.StatusForbidden)
@@ -76,11 +84,10 @@ func (h *Inbound) serveH2(w http.ResponseWriter, r *http.Request, address netip.
 
 	addr := address.As4()
 	// ADDRESS_ASSIGN request ID 0, IPv4, and its prefix length.
-	if err := write(makeCapsule(capsuleAssign, []byte{0, 4, addr[0], addr[1], addr[2], addr[3], 32})); err != nil {
-		return
-	}
+	setup := makeCapsule(capsuleAssign, []byte{0, 4, addr[0], addr[1], addr[2], addr[3], 32})
 	// The same default IPv4 route as on HTTP/3, with protocol 0 (any).
-	if err := write(makeCapsule(capsuleRoutes, []byte{4, 0, 0, 0, 0, 255, 255, 255, 255, 0})); err != nil {
+	setup = append(setup, makeCapsule(capsuleRoutes, []byte{4, 0, 0, 0, 0, 255, 255, 255, 255, 0})...)
+	if err := write(setup); err != nil {
 		return
 	}
 	readDone := make(chan struct{})
@@ -92,17 +99,38 @@ func (h *Inbound) serveH2(w http.ResponseWriter, r *http.Request, address netip.
 	defer func() {
 		link.Close()
 		<-readDone
+		if dropped := link.drops.Load(); dropped != 0 {
+			h.logger.WarnContext(r.Context(), "MASQUE HTTP/2 send queue dropped ", dropped, " packets")
+		}
 	}()
+	batch := make([]byte, 0, h2BatchPackets*(MTU+4))
 	for {
 		select {
 		case <-link.done:
 			return
 		case capsule := <-link.output:
-			if err := write(capsule); err != nil {
+			// Flush immediately when the queue is empty; batch packets already waiting.
+			if err := write(link.drainBatch(batch, capsule)); err != nil {
 				return
 			}
 		}
 	}
+}
+
+func (s *h2Stream) drainBatch(batch, first []byte) []byte {
+	if len(s.output) == 0 {
+		return first
+	}
+	batch = append(batch[:0], first...)
+	for range h2BatchPackets - 1 {
+		select {
+		case capsule := <-s.output:
+			batch = append(batch, capsule...)
+		default:
+			return batch
+		}
+	}
+	return batch
 }
 
 func makeCapsule(kind uint64, payload []byte) []byte {
@@ -149,13 +177,21 @@ func (s *h2Stream) WritePacket(packet []byte) ([]byte, error) {
 	if len(packet) > MTU {
 		return nil, nil
 	}
-	payload := append(make([]byte, 1, len(packet)+1), packet...)
+	if len(s.output) == cap(s.output) {
+		s.drops.Add(1)
+		return nil, nil
+	}
+	capsule := make([]byte, 0, len(packet)+4)
+	capsule = quicvarint.Append(capsule, capsuleDatagram)
+	capsule = quicvarint.Append(capsule, uint64(len(packet)+1))
+	capsule = append(capsule, 0)
+	capsule = append(capsule, packet...)
 	select {
 	case <-s.done:
 		return nil, net.ErrClosed
-	case s.output <- makeCapsule(capsuleDatagram, payload):
+	case s.output <- capsule:
 	default:
-		// Avoid blocking every user's server-side tunnel on a slow client.
+		s.drops.Add(1)
 	}
 	return nil, nil
 }
