@@ -32,7 +32,7 @@ Shadowsocks follows the panel's routing rules and default outbound. If a port ac
 2. Select **HTTP/2 (TCP)** and enter the **TLS server name (SNI)** covered by the certificate. Allow TCP on the selected port. HTTP/2 carries the tunnel over TLS with no UDP framing.
 3. Assign the inbound to a user under **Clients** and download their MASQUE JSON. Import it into [Throne Fast Liseck for Windows](https://github.com/alirezasj7/s-ui-fast-liseck/releases/download/fast-liseck-v1.6.25/Throne-Fast-Liseck-MASQUE-H2-Windows-x64.zip), select the profile, and click **Connect**. Keep the JSON private.
 
-**HTTP/3 (UDP)** uses a UDP listen port and supports optional **1510-byte UDP framing**. Framing requires the path to carry fragmented UDP when the IPv4 path MTU is below 1538 bytes. The Windows build above and the command-line MASQUE helper support HTTP/3.
+**HTTP/3 (UDP)** uses a UDP listen port and supports optional **1510-byte UDP framing**. Framing requires the path to carry fragmented UDP when the IPv4 path MTU is below 1538 bytes. The Windows build above and the command-line MASQUE helper support HTTP/3. The helper is available as a separate release download.
 
 Both transports carry IPv4 CONNECT-IP traffic and follow the panel's inbound rules, outbound selection, and per-user traffic accounting.
 

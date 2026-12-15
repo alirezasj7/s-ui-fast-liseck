@@ -44,8 +44,8 @@ jobs:
           go test -tags "$tags" -ldflags '-checklinkname=0' ./core/protocol/fastliseck ./core/protocol/masque ./service ./api ./util -run 'FastLiseck|SS2022UDPPaddingRoundTrip|Shadowsocks2022Export|InboundPortChange|RetiredHysteria1|MASQUE'
           mkdir s-ui
           go build -trimpath -tags "$tags" -ldflags "-s -w -checklinkname=0 -linkmode external -extldflags '-static'" -o s-ui/sui .
-          CGO_ENABLED=0 go build -trimpath -tags with_gvisor -ldflags '-s -w' -o s-ui/masque-client ./cmd/masque-client
-          tar -czf masque-client-linux-${{ matrix.arch }}.tar.gz -C s-ui masque-client
+          CGO_ENABLED=0 go build -trimpath -tags with_gvisor -ldflags '-s -w' -o masque-client ./cmd/masque-client
+          tar -czf masque-client-linux-${{ matrix.arch }}.tar.gz masque-client
           if [[ '${{ matrix.arch }}' == 'amd64' ]]; then
             GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -tags with_gvisor -ldflags '-s -w' -o masque-client-windows-amd64.exe ./cmd/masque-client
           fi
