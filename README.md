@@ -2,7 +2,7 @@
 
 A Linux control panel based on [S-UI](https://github.com/alireza0/s-ui) and sing-box. It supports Fast Liseck WireGuard, Shadowsocks, MASQUE, Hysteria 2, AnyTLS and Snell 6, with S-UI client management, routing, subscriptions and traffic accounting.
 
-[Download the latest Linux release](https://github.com/alirezasj7/s-ui-fast-liseck/releases/latest) · [Install or upgrade](#install-on-linux) · [Set up MASQUE Worker](#cloudflare-worker-profiles) · [Set up Shadowsocks 2022](#shadowsocks-2022-udp-padding)
+[Download the latest Linux release](https://github.com/alirezasj7/s-ui-fast-liseck/releases/latest) · [Install or upgrade](#install-on-linux) · [Set up Shadowsocks 2022](#shadowsocks-2022-udp-padding)
 
 ## Install on Linux
 
@@ -37,30 +37,6 @@ Shadowsocks follows the panel's routing rules and default outbound. If a port ac
 Both transports carry IPv4 CONNECT-IP traffic and follow the panel's inbound rules, outbound selection, and per-user traffic accounting.
 
 Existing MASQUE HTTP/2 profiles and installed Throne clients work after upgrading the panel to 1.6.26. Reconnect to use the faster server. Download a fresh JSON profile if you change the transport, public endpoint, or SNI.
-
-### Cloudflare Worker profiles
-
-1. Activate `workers.dev` on your Cloudflare account. Create an account API token with **Workers Scripts Write**.
-2. In **Settings → MASQUE Worker**, enter the Account ID, token, and the panel's full public HTTPS base URL. Use a DNS hostname with a trusted TLS certificate and include the panel web path. You can forward just the `masque-worker/profile` route under that path through an HTTPS reverse proxy. S-UI checks the route before deployment and uses the token only during deployment.
-3. Assign a MASQUE inbound to a user. In **Clients**, use the cloud download icon to create a private link with a 1, 7, or 30 day lifetime. On the Worker page, choose **Download profile** for the JSON file or **Open in Throne** for direct import. If the Throne link handler is unavailable, choose **Copy Throne subscription link** and paste it into Throne. All options require the client and inbound to be enabled and the account to have remaining validity and quota.
-
-On `workers.dev`, the Worker delivers the profile over HTTPS and the MASQUE client connects to the configured inbound. The existing client row shows upload, download, and quota for both directly downloaded and Worker-delivered profiles. A download link expires independently of a JSON file that was previously downloaded. To stop the connection, disable the client in S-UI.
-
-#### WebSocket relay on workers.dev
-
-1. Create two MASQUE **HTTP/2** inbounds with reachable public TCP ports. Under **Routing**, route one to a Direct outbound and the other to a Cloudflare WARP endpoint. Assign both inbounds to the client who should receive both profiles.
-2. In **Settings → MASQUE Worker**, select the two inbounds under **Worker WebSocket with panel IP** and **Worker WebSocket with Cloudflare WARP**. Deploy the Worker. In **Clients**, use the cloud button next to each inbound to get its profile link.
-3. Import with an updated Throne Fast Liseck core that supports `worker_relay`. The client connects over WebSocket to the Worker. The Worker forwards the encrypted MASQUE session to the selected inbound. The same client row tracks the combined traffic and quota.
-
-The WARP profile uses the public IP assigned to the WARP endpoint. Its reported country varies with that endpoint and Cloudflare's location mapping. Changes to an inbound's public host or port require redeploying the Worker.
-
-#### Send MASQUE traffic through the Worker
-
-1. Select an enabled MASQUE **HTTP/2** inbound in the Worker settings. Its public TCP endpoint must be reachable by Cloudflare and use a public IP or a DNS-only hostname. Change the inbound endpoint in S-UI first and redeploy the Worker whenever the origin host or port changes.
-2. Enter the Spectrum hostname and edge port you intend to use, then deploy. In the same Cloudflare account, create a Spectrum **Workers (TCP)** application for that hostname and port, select the deployed Worker as the origin, and keep TLS passthrough. This requires an eligible Pro, Business, or Enterprise zone. [Cloudflare Spectrum setup](https://developers.cloudflare.com/spectrum/how-to/route-tcp-traffic-to-a-worker/)
-3. Download a fresh profile through the Worker link. It connects to the Spectrum address and keeps the SNI, certificate validation, and credentials of the S-UI inbound. S-UI still routes the traffic and enforces the client's quota. The Spectrum route uses HTTP/2 over TCP.
-
-The workflow draws on the MASQUE transports in [Aether](https://github.com/CluvexStudio/Aether), the subscription workflow in [BPB Worker Panel](https://github.com/bia-pain-bache/BPB-Worker-Panel), and the guided Worker deployment in [BPB VPN](https://github.com/bia-pain-bache/BPB-VPN/).
 
 ## Add a Fast Liseck user
 
