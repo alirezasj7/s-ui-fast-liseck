@@ -36,7 +36,11 @@ Shadowsocks follows the panel's routing rules and default outbound. If a port ac
 
 Both transports carry IPv4 CONNECT-IP traffic and follow the panel's inbound rules, outbound selection, and per-user traffic accounting.
 
-Existing MASQUE HTTP/2 profiles and installed Throne clients work after upgrading the panel to 1.6.26. Reconnect to use the faster server. Download a fresh JSON profile if you change the transport, public endpoint, or SNI.
+The command-line helper also supports HTTP/2. Existing Throne JSON profiles continue to work. Download a fresh JSON profile if you change the transport, public endpoint, or SNI.
+
+For Next1971 MASQUE VPN, use an HTTP/2 inbound with an inline TLS certificate and private key. Assign the inbound to the user and use the phone download button under **Clients** to export a separate .masque file for each device. Import it in the app, choose **TCP only**, and set MTU to 1280. Each file contains a private key. The device certificates expire after one year. Issue new files after replacing the TLS identity or changing the public endpoint. Disabling the panel user blocks new connections from all of that user's devices.
+
+On Linux the server requests TCP BBR on authenticated Next1971 connections when the kernel provides it. The existing congestion control stays in use if BBR is unavailable.
 
 ## Add a Fast Liseck user
 

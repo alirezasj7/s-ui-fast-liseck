@@ -36,17 +36,18 @@ var (
 
 type Inbound struct {
 	inbound.Adapter
-	ctx      context.Context
-	router   adapter.Router
-	logger   log.ContextLogger
-	options  Options
-	tls      tls.ServerConfig
-	listener *listener.Listener
-	tunnel   wireguard.Device
-	mu       sync.RWMutex
-	users    map[string]User
-	sessions map[netip.Addr]*session
-	nextIP   uint32
+	ctx       context.Context
+	router    adapter.Router
+	logger    log.ContextLogger
+	options   Options
+	tls       tls.ServerConfig
+	listener  *listener.Listener
+	tunnel    wireguard.Device
+	mu        sync.RWMutex
+	users     map[string]User
+	sessions  map[netip.Addr]*session
+	nextIP    uint32
+	deviceKey []byte
 }
 
 type session struct {
@@ -107,7 +108,7 @@ func (h *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	}
 	network := service.FromContext[adapter.NetworkManager](h.ctx)
 	h.tunnel, err = wireguard.NewDevice(wireguard.DeviceOptions{
-		Context: h.ctx, Logger: h.logger, Handler: h, MTU: MTU,
+		Context: h.ctx, Logger: h.logger, Handler: h, MTU: h.options.PacketMTU(),
 		Address: []netip.Prefix{localPrefix}, UDPTimeout: C.UDPTimeout, ICMPTimeout: C.ICMPTimeout,
 		InterfaceFinder: network.InterfaceFinder(),
 	})
@@ -205,6 +206,9 @@ func (h *Inbound) reserveSession(username, password string) (netip.Addr, *sessio
 	if !ok || subtle.ConstantTimeCompare([]byte(user.Password), []byte(password)) != 1 {
 		return netip.Addr{}, nil, http.StatusProxyAuthRequired
 	}
+	if h.options.HTTPVersion == 2 && h.nextIP&255 == 255 {
+		h.nextIP += 3 // Reserve the network, gateway and broadcast of each /24.
+	}
 	// Never recycle an address while old stack flows may still carry it.
 	if h.nextIP >= (1<<22)-1 || len(h.sessions) >= 4096 {
 		return netip.Addr{}, nil, http.StatusServiceUnavailable
@@ -219,14 +223,16 @@ func (h *Inbound) reserveSession(username, password string) (netip.Addr, *sessio
 }
 
 func (h *Inbound) serveConnectIP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != Path {
+	device := r.ProtoMajor == 2 && r.URL.Path == "/vpn"
+	if !device && r.URL.Path != Path {
 		http.NotFound(w, r)
 		return
 	}
 	var request *connectip.ProxyRequest
 	if r.ProtoMajor == 2 {
-		if r.Method != http.MethodConnect || r.Header.Get(":protocol") != "connect-ip" ||
-			r.Header.Get("Capsule-Protocol") != "?1" {
+		connect := r.Method == http.MethodConnect && r.Header.Get(":protocol") == "connect-ip"
+		cli := !device && r.Method == http.MethodPost && r.Header.Get("Content-Type") == h2CapsuleMediaType
+		if (!connect && !cli) || r.Header.Get("Capsule-Protocol") != "?1" {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -249,6 +255,9 @@ func (h *Inbound) serveConnectIP(w http.ResponseWriter, r *http.Request) {
 	}
 	authRequest := &http.Request{Header: http.Header{"Authorization": r.Header.Values("Proxy-Authorization")}}
 	username, password, ok := authRequest.BasicAuth()
+	if device {
+		username, password, ok = h.deviceLogin(r.TLS)
+	}
 	if !ok {
 		username = ""
 	}
@@ -266,6 +275,11 @@ func (h *Inbound) serveConnectIP(w http.ResponseWriter, r *http.Request) {
 		h.mu.Unlock()
 	}()
 	if r.ProtoMajor == 2 {
+		if device {
+			if socket, ok := r.Context().Value(h2SocketKey{}).(net.Conn); ok {
+				tuneDeviceTCP(socket)
+			}
+		}
 		h.serveH2(w, r, address, session)
 		return
 	}
@@ -298,15 +312,27 @@ func (h *Inbound) attachSession(address netip.Addr, session *session, conn packe
 
 func (h *Inbound) readPackets(ctx context.Context, address netip.Addr, session *session, conn packetStream) {
 	h.logger.InfoContext(ctx, "[", session.user.Name, "] MASQUE tunnel assigned ", address)
-	var packet [MTU + 1]byte
+	limit := int(h.options.PacketMTU())
+	var packet [H2MTU + 1]byte
+	var packets [1][]byte
 	for {
-		n, err := conn.ReadPacket(packet[:])
+		n, err := conn.ReadPacket(packet[:limit+1])
 		if err != nil {
 			return
 		}
+		if n > limit {
+			continue
+		}
+		if h.options.HTTPVersion == 2 && gatewayEcho(packet[:n], address) {
+			if _, err := conn.WritePacket(packet[:n]); err != nil {
+				return
+			}
+			continue
+		}
 		src, dst, ok := ipv4Addresses(packet[:n])
-		if n <= MTU && ok && src == address && allowedDestination(dst) {
-			if _, err := h.tunnel.Write([][]byte{packet[:n]}, 0); err != nil {
+		if ok && src == address && allowedDestination(dst) {
+			packets[0] = packet[:n]
+			if _, err := h.tunnel.Write(packets[:], 0); err != nil {
 				return
 			}
 		}

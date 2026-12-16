@@ -416,7 +416,7 @@ export default {
     },
     startAutoRefresh() {
       if (!this.intervalId) {
-        this.intervalId = setInterval(() => { this.loadData() }, 10000)
+        this.intervalId = setInterval(() => { if (!document.hidden) this.loadData() }, 10000)
       }
     },
     stopAutoRefresh() {

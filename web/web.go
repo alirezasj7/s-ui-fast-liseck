@@ -97,7 +97,6 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 		return nil, err
 	}
 
-	engine.Use(gzip.Gzip(gzip.DefaultCompression))
 	assetsBasePath := base_url + "assets/"
 
 	sessionMaxAge, err := s.settingService.GetSessionMaxAge()
@@ -111,7 +110,6 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	// response rewrote the cookie as a session cookie, so "remember me" lasted
 	// until the browser was closed whatever the operator configured.
 	store.Options(api.BaseSessionOptions(sessionMaxAge))
-	engine.Use(sessions.Sessions("s-ui", store))
 
 	// The panel is an admin surface: nothing may frame it, guess its
 	// content types, or learn panel URLs from a Referer. A page the
@@ -130,20 +128,15 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 		c.Next()
 	})
 
-	engine.Use(func(c *gin.Context) {
-		uri := c.Request.RequestURI
-		if strings.HasPrefix(uri, assetsBasePath) {
-			c.Header("Cache-Control", "max-age=31536000")
-		}
-	})
-
-	// Serve the assets folder
 	assetsFS, err := fs.Sub(content, "html/assets")
 	if err != nil {
-		panic(err)
+		return nil, err
 	}
 
-	engine.StaticFS(assetsBasePath, http.FS(assetsFS))
+	engine.GET(assetsBasePath+"*filepath", serveAsset(assetsFS))
+	engine.HEAD(assetsBasePath+"*filepath", serveAsset(assetsFS))
+	engine.Use(gzip.Gzip(gzip.DefaultCompression))
+	engine.Use(sessions.Sessions("s-ui", store))
 
 	group_apiv2 := engine.Group(base_url + "apiv2")
 	apiv2 := api.NewAPIv2Handler(group_apiv2)

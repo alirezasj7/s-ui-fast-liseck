@@ -1,11 +1,13 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/alireza0/s-ui/core/protocol/fastliseck"
+	"github.com/alireza0/s-ui/service"
 	"github.com/alireza0/s-ui/util/common"
 
 	"github.com/gin-gonic/gin"
@@ -82,7 +84,7 @@ func (a *APIHandler) getHandler(c *gin.Context) {
 	switch action {
 	case "logout":
 		a.ApiService.Logout(c)
-	case "masque":
+	case "masque", "device-masque":
 		c.Header("Cache-Control", "no-store")
 		client, clientErr := strconv.ParseUint(c.Query("client"), 10, 32)
 		inbound, inboundErr := strconv.ParseUint(c.Query("inbound"), 10, 32)
@@ -90,12 +92,26 @@ func (a *APIHandler) getHandler(c *gin.Context) {
 			c.String(http.StatusBadRequest, "invalid client or inbound")
 			return
 		}
-		profile, err := a.InboundService.MasqueProfile(uint(client), uint(inbound))
+		loadProfile := a.InboundService.MasqueProfile
+		if action == "device-masque" {
+			loadProfile = a.InboundService.MasqueDeviceProfile
+		}
+		profile, err := loadProfile(uint(client), uint(inbound))
+		if errors.Is(err, service.ErrMasqueDeviceTLS) {
+			c.String(http.StatusUnprocessableEntity, err.Error())
+			return
+		}
 		if err != nil {
 			c.String(http.StatusNotFound, "MASQUE profile unavailable")
 			return
 		}
-		c.Header("Content-Disposition", "attachment; filename=masque-"+strconv.FormatUint(client, 10)+"-"+strconv.FormatUint(inbound, 10)+".json")
+		suffix := strconv.FormatUint(client, 10) + "-" + strconv.FormatUint(inbound, 10)
+		if action == "device-masque" {
+			c.Header("Content-Disposition", "attachment; filename=H2-client-"+suffix+".masque")
+			c.Data(http.StatusOK, "application/octet-stream", profile)
+			return
+		}
+		c.Header("Content-Disposition", "attachment; filename=masque-"+suffix+".json")
 		c.Data(http.StatusOK, "application/json", profile)
 	case "fast-liseck":
 		c.Header("Cache-Control", "no-store")

@@ -81,6 +81,14 @@ func TestMASQUEHTTP2ProfileSettings(t *testing.T) {
 }
 
 func TestMASQUEPanelRoundTrip(t *testing.T) {
+	for _, version := range []int{2, 3} {
+		t.Run(fmt.Sprintf("HTTP%d", version), func(t *testing.T) {
+			testMASQUEPanelRoundTrip(t, version)
+		})
+	}
+}
+
+func testMASQUEPanelRoundTrip(t *testing.T, version int) {
 	s := enableTestService(t)
 	db := database.GetDB()
 	sqlDB, err := db.DB()
@@ -126,16 +134,25 @@ func TestMASQUEPanelRoundTrip(t *testing.T) {
 			udpEcho.WriteToUDP(data[:n], peer)
 		}
 	}()
-	reservation, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
+	var port int
+	if version == 2 {
+		reservation, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		port = reservation.Addr().(*net.TCPAddr).Port
+		reservation.Close()
+	} else {
+		reservation, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		port = reservation.LocalAddr().(*net.UDPAddr).Port
+		reservation.Close()
 	}
-	port := reservation.LocalAddr().(*net.UDPAddr).Port
-	reservation.Close()
-	t.Logf("MASQUE server UDP port %d", port)
 	saveInbound(t, s, "new", string(toJSON(map[string]any{
 		"type": masque.Type, "tag": "vpn", "listen": "127.0.0.1", "listen_port": port,
-		"public_host": "127.0.0.1", "tls_id": certRecord.Id, "udp_padding_1510": true,
+		"public_host": "127.0.0.1", "tls_id": certRecord.Id, "udp_padding_1510": version == 3, "http_version": version,
 	})))
 	var in model.Inbound
 	if err := db.Where("tag = ?", "vpn").First(&in).Error; err != nil {
@@ -152,6 +169,14 @@ func TestMASQUEPanelRoundTrip(t *testing.T) {
 	profile, err := s.MasqueProfile(user.Id, in.Id)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if version == 2 {
+		bundle, err := s.MasqueDeviceProfile(user.Id, in.Id)
+		if err != nil || len(bundle) == 0 {
+			t.Fatalf("device profile export failed: %v", err)
+		}
+	} else if _, err := s.MasqueDeviceProfile(user.Id, in.Id); err == nil {
+		t.Fatal("device profile must require HTTP/2")
 	}
 	route := fmt.Sprintf(`{"log":{"level":"warn"},"route":{"rules":[
 		{"inbound":"vpn","auth_user":"masque-user","network":"tcp","action":"route","outbound":"direct","override_address":"127.0.0.1","override_port":%d},

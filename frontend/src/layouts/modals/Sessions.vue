@@ -237,7 +237,7 @@ const duration = (createdAt: number) => {
 }
 
 const startAutoRefresh = () => {
-  if (!intervalId) intervalId = setInterval(() => { loadData() }, 5000)
+  if (!intervalId) intervalId = setInterval(() => { if (!document.hidden) loadData() }, 5000)
 }
 const stopAutoRefresh = () => {
   if (intervalId) {

@@ -115,8 +115,12 @@ const loadDataInterval = () => {
   if (intervalId) return
   Data().loadData()
   intervalId = setInterval(() => {
-    Data().loadData()
+    if (!document.hidden) Data().loadData()
   }, 10000)
 }
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && intervalId) Data().loadData()
+})
 
 export default router

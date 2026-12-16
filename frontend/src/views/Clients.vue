@@ -459,6 +459,17 @@
             size="small"
             variant="text"
           />
+          <v-btn
+            v-for="masque in assignedInbounds(item, 'masque').filter(inbound => 'http_version' in inbound && inbound.http_version === 2)"
+            :key="'device-' + masque.id"
+            :aria-label="$t('masque.deviceDownload') + ' ' + masque.tag"
+            :title="$t('masque.deviceDownload') + ' ' + masque.tag"
+            :href="'./api/device-masque?client=' + item.id + '&inbound=' + masque.id"
+            class="me-2"
+            icon="mdi-cellphone-arrow-down"
+            size="small"
+            variant="text"
+          />
           <v-icon
             :aria-label="$t('a11y.qrCode')"
             class="me-2"

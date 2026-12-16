@@ -17,6 +17,9 @@ const Path = "/.well-known/masque/ip/*/*/"
 // QUIC datagram. This inbound assigns IPv4 addresses.
 const MTU = 1200
 
+// H2 carries packets in capsules over TCP and has no QUIC datagram limit.
+const H2MTU = 1280
+
 type Options struct {
 	option.ListenOptions
 	option.InboundTLSOptionsContainer
@@ -27,6 +30,13 @@ type Options struct {
 	UDPPadding1510 bool   `json:"udp_padding_1510,omitempty"`
 	Users          []User `json:"users,omitempty"`
 	Secret         string `json:"masque_secret,omitempty"`
+}
+
+func (o Options) PacketMTU() uint32 {
+	if o.HTTPVersion == 2 {
+		return H2MTU
+	}
+	return MTU
 }
 
 type User struct {

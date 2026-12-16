@@ -44,11 +44,12 @@ func RegisterClient(registry *outbound.Registry) {
 }
 
 func NewClient(ctx context.Context, _ adapter.Router, logger log.ContextLogger, tag string, profile Profile) (adapter.Outbound, error) {
-	if profile.HTTPVersion == 2 {
-		return nil, errors.New("open HTTP/2 MASQUE profiles in Throne Fast Liseck")
+	if profile.HTTPVersion != 0 && profile.HTTPVersion != 2 && profile.HTTPVersion != 3 {
+		return nil, errors.New("invalid MASQUE HTTP version")
 	}
+	validMTU := profile.MTU == MTU || (profile.HTTPVersion == 2 && profile.MTU == H2MTU)
 	if profile.Server == "" || profile.ServerPort == 0 || profile.Username == "" ||
-		profile.Password == "" || profile.Path != Path || profile.MTU != MTU {
+		profile.Password == "" || profile.Path != Path || !validMTU {
 		return nil, errors.New("invalid MASQUE profile")
 	}
 	return &Client{
@@ -81,12 +82,21 @@ func (c *Client) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		return err
 	}
 	standardTLS = standardTLS.Clone()
-	standardTLS.NextProtos = []string{http3.NextProtoH3}
 	standardTLS.MinVersion = stdtls.VersionTLS13
 
 	ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
 	defer cancel()
 	server := net.JoinHostPort(c.profile.Server, strconv.Itoa(int(c.profile.ServerPort)))
+	if c.profile.HTTPVersion == 2 {
+		standardTLS.NextProtos = []string{"h2"}
+		tunnel, local, err := dialH2(ctx, c.ctx, standardTLS, server, c.profile)
+		if err != nil {
+			return err
+		}
+		scope.Add(tunnel.Close)
+		return c.startDevice(scope, tunnel, local)
+	}
+	standardTLS.NextProtos = []string{http3.NextProtoH3}
 	remote, err := net.ResolveUDPAddr("udp4", server)
 	if err != nil {
 		return err
@@ -151,8 +161,13 @@ func (c *Client) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	if !local.IsValid() {
 		return errors.New("MASQUE server did not assign an IPv4 address")
 	}
+	return c.startDevice(scope, tunnel, local)
+}
+
+func (c *Client) startDevice(scope *adapter.Scope, tunnel packetStream, local netip.Prefix) error {
+	var err error
 	c.tunnel, err = wireguard.NewDevice(wireguard.DeviceOptions{
-		Context: c.ctx, Logger: c.logger, MTU: MTU, Address: []netip.Prefix{local},
+		Context: c.ctx, Logger: c.logger, MTU: uint32(c.profile.MTU), Address: []netip.Prefix{local},
 	})
 	if err != nil {
 		return err
@@ -169,23 +184,25 @@ func (c *Client) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	return nil
 }
 
-func (c *Client) copyServerPackets(tunnel *connectip.Conn) {
+func (c *Client) copyServerPackets(tunnel packetStream) {
 	defer c.tunnel.Close()
-	var packet [MTU + 1]byte
+	packet := make([]byte, c.profile.MTU+1)
+	packets := make([][]byte, 1)
 	for {
 		n, err := tunnel.ReadPacket(packet[:])
 		if err != nil {
 			return
 		}
-		if n <= MTU {
-			if _, err := c.tunnel.Write([][]byte{packet[:n]}, 0); err != nil {
+		if n <= c.profile.MTU {
+			packets[0] = packet[:n]
+			if _, err := c.tunnel.Write(packets, 0); err != nil {
 				return
 			}
 		}
 	}
 }
 
-func (c *Client) copyClientPackets(tunnel *connectip.Conn) {
+func (c *Client) copyClientPackets(tunnel packetStream) {
 	defer tunnel.Close()
 	var packet [65535]byte
 	sizes := []int{0}

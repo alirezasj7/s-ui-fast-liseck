@@ -16,6 +16,7 @@ echo "Backend"
 mkdir -p web/html
 rm -fr web/html/*
 cp -R frontend/dist/* web/html/
+node scripts/pack-assets.mjs
 
 . "$ROOT/build-tags.sh"
 TAGS=$(tags_for dev)
