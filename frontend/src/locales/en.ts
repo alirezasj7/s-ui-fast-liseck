@@ -8,6 +8,8 @@ export default {
     padding: '1510-byte UDP framing',
     paddingHint: 'Use the MASQUE client helper for this mode. It requires a path that delivers fragmented UDP.',
     deviceDownload: 'Download Next1971 device profile (.masque)',
+    deviceTLS: 'Use a valid inline TLS certificate and private key that match the MASQUE inbound SNI.',
+    deviceFailed: 'Could not download the .masque profile.',
     download: 'Download MASQUE profile',
   },
   fastLiseck: { deviceCount: 'WireGuard devices', deviceCountHint: 'Give each device a separate profile. All devices share this account’s quota.', device: 'Device', deviceNumber: 'Device {number}', padding: 'UDP padding size', paddingHint: 'Use 1360 bytes for current Fast Liseck profiles. Use 1510 bytes with legacy clients.', paddingCompact: '1360 bytes', paddingLegacy: '1510 bytes (legacy)', downloadFile: 'Download .conf', publicHost: 'Public IP or hostname', udpPort: 'Local UDP listen port', publicPort: 'Public UDP port', publicPortHint: 'Set this if your provider forwards a different UDP port. Leave it blank to use the listen port.', download: 'Download Fast Liseck profile', redundantSend: 'Send a second copy of each compact packet on lossy links', kernelRouting: 'Linux kernel WireGuard', kernelRoutingHint: 'Optional. The built-in listener also supports WARP. The installed gateway uses the first enabled inbound with this option.' },

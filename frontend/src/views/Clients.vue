@@ -464,12 +464,14 @@
             :key="'device-' + masque.id"
             :aria-label="$t('masque.deviceDownload') + ' ' + masque.tag"
             :title="$t('masque.deviceDownload') + ' ' + masque.tag"
-            :href="'./api/device-masque?client=' + item.id + '&inbound=' + masque.id"
             class="me-2"
-            icon="mdi-cellphone-arrow-down"
+            prepend-icon="mdi-download"
             size="small"
             variant="text"
-          />
+            @click="downloadMasqueDevice(item.id, masque.id)"
+          >
+            .masque
+          </v-btn>
           <v-icon
             :aria-label="$t('a11y.qrCode')"
             class="me-2"
@@ -509,6 +511,7 @@ import { HumanReadable } from '@/plugins/utils'
 import { i18n, locale } from '@/locales'
 import { useDisplay } from 'vuetify'
 import HttpUtils from '@/plugins/httputil'
+import { push } from 'notivue'
 
 const { smAndDown } = useDisplay()
 
@@ -559,6 +562,25 @@ function assignedInbounds(client: Client, type: 'fast-liseck' | 'masque') {
   if (!client.enable || !client.id || (client.expiry > 0 && client.expiry <= Date.now() / 1000)) return []
   return inbounds.value.filter(inbound => inbound.type === type &&
     inbound.enable !== false && client.inbounds.includes(inbound.id))
+}
+
+async function downloadMasqueDevice(client: number, inbound: number) {
+  const query = new URLSearchParams({ client: String(client), inbound: String(inbound) })
+  try {
+    const response = await fetch('./api/device-masque?' + query)
+    if (!response.ok || !response.headers.get('Content-Disposition')?.includes('.masque')) {
+      push.error({ message: i18n.global.t(response.status === 422 ? 'masque.deviceTLS' : 'masque.deviceFailed') })
+      return
+    }
+    const url = URL.createObjectURL(await response.blob())
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'H2-client-' + client + '-' + inbound + '.masque'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } catch {
+    push.error({ message: i18n.global.t('masque.deviceFailed') })
+  }
 }
 
 const inbounds = computed((): Inbound[] => {

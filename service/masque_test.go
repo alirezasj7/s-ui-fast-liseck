@@ -65,6 +65,20 @@ func TestMASQUEHTTP2ProfileSettings(t *testing.T) {
 		if settings.HTTPVersion != 2 || settings.ServerName != sni || settings.UDPPadding1510 {
 			t.Fatal("HTTP/2 settings or SNI did not persist")
 		}
+		summaries, err := s.GetAll()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(*summaries) != 1 {
+			t.Fatalf("expected one inbound summary, got %d", len(*summaries))
+		}
+		version, err := json.Marshal((*summaries)[0]["http_version"])
+		if err != nil || string(version) != "2" {
+			t.Fatalf("expected the client list to receive HTTP version 2, got %s (%v)", version, err)
+		}
+		if (*summaries)[0]["masque_secret"] != nil {
+			t.Fatal("inbound summary must not expose the MASQUE key")
+		}
 		raw, err := s.MasqueProfile(user.Id, inbound.Id)
 		if err != nil {
 			t.Fatal(err)
