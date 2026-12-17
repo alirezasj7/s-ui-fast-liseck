@@ -47,7 +47,7 @@ func NewClient(ctx context.Context, _ adapter.Router, logger log.ContextLogger, 
 	if profile.HTTPVersion != 0 && profile.HTTPVersion != 2 && profile.HTTPVersion != 3 {
 		return nil, errors.New("invalid MASQUE HTTP version")
 	}
-	validMTU := profile.MTU == MTU || (profile.HTTPVersion == 2 && profile.MTU == H2MTU)
+	validMTU := profile.MTU == MTU || (profile.HTTPVersion == 2 && profile.MTU >= minH2MTU && profile.MTU <= H2MTU)
 	if profile.Server == "" || profile.ServerPort == 0 || profile.Username == "" ||
 		profile.Password == "" || profile.Path != Path || !validMTU {
 		return nil, errors.New("invalid MASQUE profile")

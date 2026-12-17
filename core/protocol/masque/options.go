@@ -17,8 +17,9 @@ const Path = "/.well-known/masque/ip/*/*/"
 // QUIC datagram. This inbound assigns IPv4 addresses.
 const MTU = 1200
 
-// H2 carries packets in capsules over TCP and has no QUIC datagram limit.
-const H2MTU = 1280
+// H2 carries packets over TCP. Accept the full MTU range used by Next1971.
+const H2MTU = 1500
+const minH2MTU = 1280
 
 type Options struct {
 	option.ListenOptions

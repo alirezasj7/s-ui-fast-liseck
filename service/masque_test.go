@@ -154,7 +154,7 @@ func testMASQUEPanelRoundTrip(t *testing.T, version int, automatic bool) {
 	}
 	defer udpEcho.Close()
 	go func() {
-		var data [1024]byte
+		var data [1500]byte
 		n, peer, err := udpEcho.ReadFromUDP(data[:])
 		if err == nil {
 			udpEcho.WriteToUDP(data[:n], peer)
@@ -255,6 +255,10 @@ func testMASQUEPanelRoundTrip(t *testing.T, version int, automatic bool) {
 		t.Fatal(err)
 	}
 	outbound["tag"], outbound["type"] = "masque", masque.ClientType
+	if automatic {
+		// Use the largest H2 MTU allowed in the device client.
+		outbound["mtu"] = 1500
+	}
 	egress := core.OutboundRegistry()
 	masque.RegisterClient(egress)
 	ctx := core.Context(t.Context(), core.InboundRegistry(), egress, core.EndpointRegistry(),
@@ -305,6 +309,9 @@ func testMASQUEPanelRoundTrip(t *testing.T, version int, automatic bool) {
 	defer udp.Close()
 	udp.SetDeadline(time.Now().Add(4 * time.Second))
 	message := []byte("MASQUE UDP echo")
+	if automatic {
+		message = bytes.Repeat([]byte("m"), 1472) // 1500 with IPv4 and UDP headers.
+	}
 	if _, err := udp.Write(message); err != nil {
 		t.Fatal(err)
 	}
