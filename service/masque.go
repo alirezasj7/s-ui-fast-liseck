@@ -21,18 +21,6 @@ import (
 var ErrMasqueDeviceTLS = errors.New("requires MASQUE HTTP/2 and a matching inline TLS certificate and key")
 
 func prepareMasque(in, previous *model.Inbound, hostname string) error {
-	if in.TlsId == 0 || in.Tls == nil {
-		return errors.New("select a TLS certificate for the MASQUE inbound")
-	}
-	var cert struct {
-		Enabled bool `json:"enabled"`
-	}
-	if err := json.Unmarshal(in.Tls.Server, &cert); err != nil {
-		return err
-	}
-	if !cert.Enabled {
-		return errors.New("MASQUE requires an enabled TLS certificate")
-	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(in.Options, &fields); err != nil {
 		return err
@@ -51,15 +39,13 @@ func prepareMasque(in, previous *model.Inbound, hostname string) error {
 	if strings.ContainsAny(serverName, "/\\:@?#[] \t\r\n") || (serverName != "" && net.ParseIP(serverName) != nil) {
 		return errors.New("enter a hostname without a port for MASQUE SNI")
 	}
-	fields["server_name"], _ = json.Marshal(serverName)
-	var secret string
+	var saved masque.Options
 	if previous.Type == masque.Type {
-		var old masque.Options
-		if err := json.Unmarshal(previous.Options, &old); err != nil {
+		if err := json.Unmarshal(previous.Options, &saved); err != nil {
 			return err
 		}
-		secret = old.Secret
 	}
+	secret := saved.Secret
 	if secret == "" {
 		var key [32]byte
 		rand.Read(key[:])
@@ -72,6 +58,51 @@ func prepareMasque(in, previous *model.Inbound, hostname string) error {
 	if host == "" || (net.ParseIP(host) == nil && strings.ContainsAny(host, "/\\:@?#[] \t\r\n")) {
 		return errors.New("enter a MASQUE public IP or hostname")
 	}
+	var automatic bool
+	if raw := fields["masque_auto_tls"]; raw != nil {
+		if err := json.Unmarshal(raw, &automatic); err != nil {
+			return err
+		}
+	}
+	delete(fields, "masque_auto_tls")
+	if automatic && options.HTTPVersion == 2 {
+		var err error
+		host, err = masqueTLSHost(host)
+		if err != nil {
+			return err
+		}
+		if serverName != "" {
+			serverName, err = masqueTLSHost(serverName)
+			if err != nil {
+				return err
+			}
+		}
+		identity := serverName
+		if identity == "" {
+			identity = host
+		}
+		tls, err := masqueAutomaticTLS(saved.TLS, identity)
+		if err != nil {
+			return err
+		}
+		fields["tls"] = tls
+		fields["masque_auto_tls"] = json.RawMessage("true")
+		in.TlsId, in.Tls = 0, nil
+	} else {
+		if in.TlsId == 0 || in.Tls == nil {
+			return errors.New("select a TLS certificate for the MASQUE inbound")
+		}
+		var cert struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := json.Unmarshal(in.Tls.Server, &cert); err != nil {
+			return err
+		}
+		if !cert.Enabled {
+			return errors.New("MASQUE requires an enabled TLS certificate")
+		}
+	}
+	fields["server_name"], _ = json.Marshal(serverName)
 	fields["masque_secret"], _ = json.Marshal(secret)
 	fields["public_host"], _ = json.Marshal(host)
 	in.OutJson = json.RawMessage("null")
@@ -140,7 +171,10 @@ func (s *InboundService) masqueProfile(clientID, inboundID uint, device bool) ([
 		port = options.ListenPort
 	}
 	tls := map[string]any{"enabled": true, "server_name": options.PublicHost}
-	if in.Tls != nil {
+	inboundTLS := options.TLS
+	if options.TLS != nil && in.TlsId == 0 {
+		tls["certificate"] = strings.Join(options.TLS.Certificate, "\n")
+	} else if in.Tls != nil {
 		var clientTLS map[string]any
 		if err := json.Unmarshal(in.Tls.Client, &clientTLS); err != nil {
 			return nil, err
@@ -162,9 +196,13 @@ func (s *InboundService) masqueProfile(clientID, inboundID uint, device bool) ([
 	if !device {
 		return json.MarshalIndent(profile, "", "  ")
 	}
-	var inboundTLS option.InboundTLSOptions
-	if in.Tls == nil || sjson.Unmarshal(in.Tls.Server, &inboundTLS) != nil ||
-		profile.HTTPVersion != 2 || !inboundTLS.Enabled || inboundTLS.ClientAuthentication != 0 {
+	if in.TlsId != 0 {
+		inboundTLS = new(option.InboundTLSOptions)
+		if in.Tls == nil || sjson.Unmarshal(in.Tls.Server, inboundTLS) != nil {
+			return nil, ErrMasqueDeviceTLS
+		}
+	}
+	if inboundTLS == nil || profile.HTTPVersion != 2 || !inboundTLS.Enabled || inboundTLS.ClientAuthentication != 0 {
 		return nil, ErrMasqueDeviceTLS
 	}
 	bundle, err := masque.DeviceBundle(profile, strings.Join(inboundTLS.Certificate, "\n"), strings.Join(inboundTLS.Key, "\n"))

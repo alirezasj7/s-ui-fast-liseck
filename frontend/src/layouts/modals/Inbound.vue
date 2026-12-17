@@ -162,6 +162,14 @@
                     @update:model-value="inbound.public_port = $event ? Number($event) : undefined"
                   />
                 </v-col>
+                <v-col v-if="(inbound as Masque).http_version === 2" cols="12">
+                  <v-switch
+                    v-model="(inbound as Masque).masque_auto_tls"
+                    :label="$t('masque.autoTLS')"
+                    :hint="$t('masque.autoTLSHint')"
+                    persistent-hint
+                  />
+                </v-col>
                 <v-col v-if="(inbound as Masque).http_version !== 2" cols="12">
                   <v-switch
                     v-model="(inbound as Masque).udp_padding_1510"
@@ -232,7 +240,7 @@
                 :data="initUsers"
               />
               <InTls
-                v-if="HasTls.includes(inbound.type)"
+                v-if="HasTls.includes(inbound.type) && !automaticMasqueTLS"
                 :inbound="inbound"
                 :tls-configs="tlsConfigs"
                 :tls_id="inbound.tls_id"
@@ -415,6 +423,10 @@ export default {
     }
   },
   computed: {
+    automaticMasqueTLS(): boolean {
+      const inbound = this.inbound as Masque
+      return inbound.type === InTypes.Masque && inbound.http_version === 2 && inbound.masque_auto_tls === true
+    },
     validate() {
       if (this.inbound == undefined) return false
       if (this.inbound.tag == "") return false
@@ -428,7 +440,7 @@ export default {
         const size = (this.inbound as ShadowsocksInbound).udp_padding_size ?? 0
         if (!Number.isInteger(size) || size < 0 || size > maxShadowsocksUDPPaddingSize) return false
       }
-      if (this.OnlyTLS.includes(this.inbound.type) && this.inbound.tls_id == 0) return false
+      if (this.OnlyTLS.includes(this.inbound.type) && !this.automaticMasqueTLS && !this.inbound.tls_id) return false
       return true
     },
     clients() {

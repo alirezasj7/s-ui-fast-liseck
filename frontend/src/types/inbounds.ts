@@ -95,6 +95,7 @@ export interface Shadowsocks extends InboundBasics {
   managed?: boolean
 }
 export interface Masque extends InboundBasics {
+  masque_auto_tls?: boolean
   udp_padding_1510?: boolean
   http_version?: 2 | 3
   server_name?: string
@@ -264,7 +265,7 @@ const defaultValues: Record<InType, Inbound> = {
   http: <HTTP>{ type: InTypes.HTTP, tls_id: 0 },
   shadowsocks: <Shadowsocks>{ type: InTypes.Shadowsocks, method: 'none' },
   "fast-liseck": <InboundBasics>{ type: InTypes.FastLiseck, listen_port: 9091, kernel_routing: false },
-  masque: <Masque>{ type: InTypes.Masque, tls_id: 0, http_version: 2 },
+  masque: <Masque>{ type: InTypes.Masque, tls_id: 0, http_version: 2, masque_auto_tls: true },
   snell: <Snell>{ type: InTypes.Snell, version: 6 },
   vmess: <VMess>{ type: InTypes.VMess, tls_id: 0, transport: {} },
   trojan: <Trojan>{ type: InTypes.Trojan, tls_id: 0, transport: {} },

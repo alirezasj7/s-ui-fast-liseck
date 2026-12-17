@@ -84,7 +84,7 @@
           <v-row>
             <v-col>{{ $t('objects.tls') }}</v-col>
             <v-col>
-              {{ item.tls_id > 0 ? $t('enable') : $t('disable') }}
+              {{ item.tls_id > 0 || ('masque_auto_tls' in item && item.masque_auto_tls) ? $t('enable') : $t('disable') }}
             </v-col>
           </v-row>
           <v-row>

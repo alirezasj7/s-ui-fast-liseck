@@ -79,6 +79,9 @@ func (i Inbound) MarshalJSON() ([]byte, error) {
 			return nil, err
 		}
 
+		if i.Type == "masque" {
+			delete(restFields, "masque_auto_tls")
+		}
 		for k, v := range restFields {
 			combined[k] = v
 		}
@@ -107,7 +110,7 @@ func (i Inbound) MarshalFull() (*map[string]interface{}, error) {
 			if i.Type == "fast-liseck" && k == "private_key" {
 				continue
 			}
-			if i.Type == "masque" && k == "masque_secret" {
+			if i.Type == "masque" && (k == "masque_secret" || k == "tls") {
 				continue
 			}
 			combined[k] = v

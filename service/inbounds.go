@@ -74,8 +74,13 @@ func (s *InboundService) GetAll() (*[]map[string]interface{}, error) {
 			}
 			inbData["listen"] = restFields["listen"]
 			inbData["listen_port"] = restFields["listen_port"]
-			if version := restFields["http_version"]; inbound.Type == masque.Type && len(version) != 0 {
-				inbData["http_version"] = version
+			if inbound.Type == masque.Type {
+				if version := restFields["http_version"]; len(version) != 0 {
+					inbData["http_version"] = version
+				}
+				if string(restFields["masque_auto_tls"]) == "true" {
+					inbData["masque_auto_tls"] = true
+				}
 			}
 			if inbound.Type == "shadowtls" {
 				json.Unmarshal(restFields["version"], &shadowtls_version)

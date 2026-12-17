@@ -7,6 +7,8 @@ export default {
     publicPortHint: 'Leave blank to use the inbound listen port.',
     padding: '1510-byte UDP framing',
     paddingHint: 'Use the MASQUE client helper for this mode. It requires a path that delivers fragmented UDP.',
+    autoTLS: 'Automatic TLS certificate',
+    autoTLSHint: 'The panel creates a certificate for the public IP or domain. If you enter an SNI, the certificate covers that name.',
     deviceDownload: 'Download Next1971 device profile (.masque)',
     deviceTLS: 'Use a valid inline TLS certificate and private key that match the MASQUE inbound SNI.',
     deviceFailed: 'Could not download the .masque profile.',

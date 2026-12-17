@@ -28,17 +28,17 @@ Shadowsocks follows the panel's routing rules and default outbound. If a port ac
 
 ## MASQUE
 
-1. Add a **MASQUE** inbound and select an enabled TLS certificate. Set the listen port and public host. Set **Public port** if the provider forwards a different port.
-2. Select **HTTP/2 (TCP)** and enter the **TLS server name (SNI)** covered by the certificate. Allow TCP on the selected port. HTTP/2 carries the tunnel over TLS with no UDP framing.
+1. Add a **MASQUE** inbound and set the listen port and public IP or domain. Set **Public port** if the provider forwards a different port.
+2. For **HTTP/2 (TCP)**, leave **Automatic TLS certificate** enabled. The panel makes a private certificate for the public IP or domain, or for the **TLS server name (SNI)** if you enter one. For a manual certificate, turn off the option and select a TLS preset that matches the name. Allow TCP on the listen port.
 3. Assign the inbound to a user under **Clients** and download their MASQUE JSON. Import it into [Throne Fast Liseck for Windows](https://github.com/alirezasj7/s-ui-fast-liseck/releases/download/fast-liseck-v1.6.25/Throne-Fast-Liseck-MASQUE-H2-Windows-x64.zip), select the profile, and click **Connect**. Keep the JSON private.
 
-**HTTP/3 (UDP)** uses a UDP listen port and supports optional **1510-byte UDP framing**. Framing requires the path to carry fragmented UDP when the IPv4 path MTU is below 1538 bytes. The Windows build above and the command-line MASQUE helper support HTTP/3. The helper is available as a separate release download.
+**HTTP/3 (UDP)** uses a TLS preset and a UDP listen port. It supports optional **1510-byte UDP framing**. Framing requires the path to carry fragmented UDP when the IPv4 path MTU is below 1538 bytes. The Windows build above and the command-line MASQUE helper support HTTP/3. The helper is available as a separate release download.
 
 Both transports carry IPv4 CONNECT-IP traffic and follow the panel's inbound rules, outbound selection, and per-user traffic accounting.
 
 The command-line helper also supports HTTP/2. Existing Throne JSON profiles continue to work. Download a fresh JSON profile if you change the transport, public endpoint, or SNI.
 
-For Next1971 MASQUE VPN, use an HTTP/2 inbound with an inline TLS certificate and private key. Assign the inbound to the user and use the phone download button under **Clients** to export a separate .masque file for each device. Import it in the app, choose **TCP only**, and set MTU to 1280. Each file contains a private key. The device certificates expire after one year. Issue new files after replacing the TLS identity or changing the public endpoint. Disabling the panel user blocks new connections from all of that user's devices.
+For Next1971 MASQUE VPN, use an HTTP/2 inbound with automatic TLS or a manual inline TLS certificate and private key. Assign the inbound to the user and use the **.masque** download button under **Clients** to export a separate .masque file for each device. Import it in the app, choose **TCP only**, and set MTU to 1280. Each file contains a private key. The device certificates expire after one year. Issue new files after replacing the TLS identity or changing the public endpoint. Disabling the panel user blocks new connections from all of that user's devices. The automatic server certificate is valid for two years. Save the inbound again after expiration to renew it, then download new profiles.
 
 On Linux the server requests TCP BBR on authenticated Next1971 connections when the kernel provides it. The existing congestion control stays in use if BBR is unavailable.
 
